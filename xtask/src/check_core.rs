@@ -23,7 +23,7 @@ pub fn run() -> Result<(), String> {
     for file in &files {
         let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let found = source.lines().filter(|line| FORBIDDEN.iter().any(|pattern| line.contains(pattern))).count();
-        let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+        let relative = file.trim_prefix(root).to_string_lossy().replace('\\', "/");
         if found > 0 {
             errors.push(format!("{relative}: {found} lines use interior mutability or Rc"));
         }

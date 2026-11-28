@@ -315,7 +315,7 @@ fn is_line_width(value: &str) -> bool {
 }
 
 fn is_gradient_fn(part: &str) -> bool {
-    let rest = part.strip_prefix("repeating-").unwrap_or(part);
+    let rest = part.trim_prefix("repeating-");
     ["conic-gradient(", "linear-gradient(", "radial-gradient("].iter().any(|p| rest.starts_with(p))
 }
 
@@ -536,7 +536,7 @@ pub fn js_number(value: &str) -> f64 {
             return u128::from_str_radix(&s[2..], radix).map_or(f64::NAN, |n| n as f64);
         }
     }
-    let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
+    let unsigned = s.trim_prefix(['+', '-']);
     if unsigned == "Infinity" {
         return if b[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
     }

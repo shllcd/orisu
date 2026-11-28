@@ -33,7 +33,7 @@ fn is_one_of(list: &[&str], value: &str) -> bool {
 }
 
 fn looks_like_length(word: &str) -> bool {
-    let b = word.strip_prefix('-').unwrap_or(word).as_bytes();
+    let b = word.trim_prefix('-').as_bytes();
     matches!(b, [b'0'..=b'9', ..] | [b'.', b'0'..=b'9', ..]) && !word.contains(['\r', '\u{2028}', '\u{2029}'])
 }
 

@@ -9,7 +9,7 @@ fn numeric_range(s: &str) -> Option<(i64, i64, Option<i64>)> {
         return None;
     }
     let num = |p: &str| -> Option<i64> {
-        let digits = p.strip_prefix('-').unwrap_or(p);
+        let digits = p.trim_prefix('-');
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }

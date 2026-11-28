@@ -58,7 +58,7 @@ fn property_slots(property: &str) -> Vec<String> {
         out.push(property.to_owned());
         return out;
     }
-    let property = property.strip_prefix("-webkit-").unwrap_or(property);
+    let property = property.trim_prefix("-webkit-");
     for base in ["padding", "margin", "scroll-margin", "scroll-padding"] {
         if property == base {
             push_sides(&mut out, base, &[0, 1, 2, 3]);

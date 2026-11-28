@@ -144,7 +144,7 @@ impl<'a> Canon<'a, '_> {
                 let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
                 modifier = Some(if part.strip_suffix('%').is_some_and(digits) {
                     self.opacity_modifier(js_number(&part[..part.len() - 1]))
-                } else if part.strip_prefix('0').unwrap_or(part).strip_prefix('.').is_some_and(digits) {
+                } else if part.trim_prefix('0').strip_prefix('.').is_some_and(digits) {
                     self.opacity_modifier(to_percentage(js_number(part)))
                 } else {
                     Modifier::Arbitrary(alloc.str(part))

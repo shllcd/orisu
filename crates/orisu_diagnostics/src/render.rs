@@ -119,6 +119,6 @@ impl LineIndex {
     fn text<'t>(&self, text: &'t str, line: u32) -> &'t str {
         let start = self.start(line);
         let end = self.starts.get(line as usize).map_or(text.len(), |&next| next - 1);
-        text[start..end].strip_suffix('\r').unwrap_or(&text[start..end])
+        text[start..end].trim_suffix('\r')
     }
 }

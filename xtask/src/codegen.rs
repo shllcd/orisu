@@ -29,12 +29,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         fs::create_dir_all(path.parent().expect("outputs live in directories")).map_err(|e| e.to_string())?;
         fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))?;
-        println!("wrote {}", path.strip_prefix(root).unwrap_or(path).display());
+        println!("wrote {}", path.trim_prefix(root).display());
     }
     if stale.is_empty() {
         return Ok(());
     }
-    let list: Vec<String> = stale.iter().map(|path| path.strip_prefix(root).unwrap_or(path).display().to_string()).collect();
+    let list: Vec<String> = stale.iter().map(|path| path.trim_prefix(root).display().to_string()).collect();
     Err(format!("stale, run `cargo xtask codegen`: {}", list.join(", ")))
 }
 

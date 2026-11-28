@@ -312,7 +312,7 @@ fn is_valid_prefix(prefix: &str) -> bool {
 }
 
 fn is_valid_variant_name(name: &str) -> bool {
-    let name = name.strip_prefix('@').unwrap_or(name);
+    let name = name.trim_prefix('@');
     let bytes = name.as_bytes();
     let Some((&first, rest)) = bytes.split_first() else {
         return false;
@@ -964,7 +964,7 @@ fn parse_import_params<'a>(params: &[ValueNode<'a>], alloc: &'a Allocator) -> Re
 }
 
 fn utility_root(params: &str) -> &str {
-    params.strip_suffix("-*").unwrap_or(params)
+    params.trim_suffix("-*")
 }
 
 fn apply_dependencies<'a>(nodes: &[Node<'a>], ds: &mut Session<'_, 'a>) -> IndexSet<&'a str> {
