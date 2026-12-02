@@ -124,6 +124,15 @@ struct State<'a, 'c: 'a, 't, 'th> {
     fragments: &'t [&'t Fragment<'a>],
 }
 
+/// Compiled once: `memmem` would otherwise prepare the same search for every declaration of a stylesheet.
+static COLOR_MIX: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
+    std::sync::LazyLock::new(|| memchr::memmem::Finder::new(b"color-mix("));
+
+#[inline]
+fn has_color_mix(text: &str) -> bool {
+    COLOR_MIX.find(text.as_bytes()).is_some()
+}
+
 /// Whether `value` references a custom property. Cheaper than `memmem` for the short values a stylesheet repeats.
 #[inline]
 fn contains_var(value: &str) -> bool {
@@ -179,15 +188,12 @@ impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
                         self.used_keyframes.insert(name);
                     }
                 }
-                let fallback = if self.polyfills & polyfills::COLOR_MIX != 0
-                    && !ctx.supports_color_mix
-                    && !ctx.keyframes
-                    && memchr::memmem::find(value.as_bytes(), b"color-mix(").is_some()
-                {
-                    color_mix_fallback(value, self.theme, self.b.alloc)
-                } else {
-                    None
-                };
+                let fallback =
+                    if self.polyfills & polyfills::COLOR_MIX != 0 && !ctx.supports_color_mix && !ctx.keyframes && has_color_mix(value) {
+                        color_mix_fallback(value, self.theme, self.b.alloc)
+                    } else {
+                        None
+                    };
                 let index = parent.len();
                 let declaration = Node::Decl { property, value: Some(value), important };
                 let span = match fallback {
@@ -254,7 +260,7 @@ impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
                 let mut ctx = ctx;
                 if name == "@keyframes" {
                     ctx.keyframes = true;
-                } else if name == "@supports" && memchr::memmem::find(params.as_bytes(), b"color-mix(").is_some() {
+                } else if name == "@supports" && has_color_mix(params) {
                     ctx.supports_color_mix = true;
                 }
                 self.path.push(parent.len());
@@ -537,7 +543,7 @@ pub fn splice_context<'a>(ast: &[Node<'a>], path: &[usize]) -> Option<SpliceCont
                 nodes = children;
             }
             &Node::AtRule { name, params, nodes: ref children } if name != "@scope" && HOISTABLE.contains(&name) => {
-                if name == "@supports" && memchr::memmem::find(params.as_bytes(), b"color-mix(").is_some() {
+                if name == "@supports" && has_color_mix(params) {
                     cx.ctx.supports_color_mix = true;
                 }
                 cx.wrappers.push((name, params));
