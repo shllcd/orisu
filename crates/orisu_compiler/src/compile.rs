@@ -48,7 +48,6 @@ pub struct Entry<'a> {
     index: usize,
     target: Option<Retarget<'a>>,
     pub sorting: NodeSorting<'a>,
-    pub fragment: Option<Fragment<'a>>,
 }
 
 impl<'a> Entry<'a> {
@@ -154,7 +153,7 @@ pub(crate) fn compile_entries_memoized<'a, 's>(
             let variants = ds.variants.sort_key(&ds.theme, candidate.variants);
             for (index, rule) in rules.iter().enumerate() {
                 let sorting = NodeSorting { properties: rule.property_sort, variants: variants.clone(), candidate: raw };
-                entries.push(Entry { rules, index, target, sorting, fragment: None });
+                entries.push(Entry { rules, index, target, sorting });
             }
         }
         if !found {
@@ -168,16 +167,24 @@ pub(crate) fn compile_entries_memoized<'a, 's>(
 }
 
 /// Merges `fresh`, already in output order, into `entries` as if both had been sorted together with `fresh` last.
-pub(crate) fn insert_sorted<'a>(entries: &mut std::vec::Vec<Entry<'a>>, fresh: std::vec::Vec<Entry<'a>>, ds: &DesignSystem<'a>) {
+pub(crate) fn insert_sorted<'a>(
+    entries: &mut std::vec::Vec<Entry<'a>>,
+    fragments: &mut std::vec::Vec<Option<Fragment<'a>>>,
+    fresh: std::vec::Vec<Entry<'a>>,
+    ds: &DesignSystem<'a>,
+) {
     if entries.is_empty() {
         *entries = fresh;
+        fragments.extend(std::iter::repeat_with(|| None).take(entries.len()));
         return;
     }
     entries.reserve(fresh.len());
+    fragments.reserve(fresh.len());
     let mut from = 0;
     for entry in fresh {
         let at = from + entries[from..].partition_point(|e| compare_sorting(ds, &e.sorting, &entry.sorting).is_le());
         entries.insert(at, entry);
+        fragments.insert(at, None);
         from = at + 1;
     }
 }

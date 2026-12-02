@@ -20,5 +20,6 @@ Talk to the user in Russian, with short progress updates.
 
 - Don't edit or revert other people's changes; take files as they are on disk.
 - Commit only when asked.
+- Propose edits to `*.md` files and wait for approval before writing them.
 - Every optimization must keep output byte-identical (`bench --against` checks this).
 - Record user-facing changes in `CHANGELOG.md` under `## [Unreleased]`; the `###` headings decide the release version bump.

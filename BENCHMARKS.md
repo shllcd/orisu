@@ -14,12 +14,12 @@ Time is per iteration, the minimum over 5 runs. Memory is the process's peak RSS
 
 | Scenario           | Time, Tailwind |   orisu |       | Memory, Tailwind |    orisu |      |
 | ------------------ | -------------: | ------: | ----: | ---------------: | -------: | ---: |
-| compile            |         9.2 ms |  1.4 ms |  6.6× |         108.6 MB |  72.3 MB | 1.5× |
+| compile            |         9.1 ms |  1.4 ms |  6.7× |         108.0 MB |  72.2 MB | 1.5× |
 | scan               |       145.1 ms | 70.2 ms |  2.1× |         146.3 MB | 106.9 MB | 1.4× |
 | scan, cached       |                | 16.4 ms |       |                  | 155.1 MB |      |
-| build              |        67.5 ms |  9.6 ms |  7.0× |         241.3 MB | 146.1 MB | 1.7× |
+| build              |        67.1 ms |  9.7 ms |  6.9× |         241.0 MB | 145.9 MB | 1.7× |
 | cold start         |       229.0 ms | 81.6 ms |  2.8× |         235.8 MB | 140.7 MB | 1.7× |
-| HMR                |        17.8 ms | 555 µs  | 32.0× |         326.7 MB | 107.7 MB | 3.0× |
+| HMR                |        17.6 ms | 534 µs  | 32.9× |         313.4 MB | 105.9 MB | 3.0× |
 | HMR, no new class  |       141.6 µs | 12.7 µs | 11.1× |         172.4 MB |  97.4 MB | 1.8× |
 | canonicalize, cold |      1087.3 ms | 27.3 ms | 39.8× |         885.0 MB | 129.2 MB | 6.8× |
 | canonicalize, warm |         3.6 ms | 66.4 µs | 54.2× |         465.4 MB |  97.2 MB | 4.8× |

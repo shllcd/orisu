@@ -57,7 +57,7 @@ pub struct Splice<'r, 'a> {
 
 pub enum SpliceNodes<'r, 'a> {
     Nodes(&'r [&'r Node<'a>]),
-    Fragments(&'r [&'r Fragment<'a>]),
+    Fragments(&'r [Option<Fragment<'a>>]),
 }
 
 static FRAGMENTS: &str = "orisu:fragments";
@@ -139,7 +139,7 @@ struct State<'a, 'c: 'a, 't, 'th: 'c> {
     /// Where the node being transformed goes, as indices from the root.
     path: Path,
     defer_at_roots: bool,
-    fragments: &'t [&'t Fragment<'a>],
+    fragments: &'t [Option<Fragment<'a>>],
 }
 
 /// Compiled once: `memmem` would otherwise prepare the same search for every declaration of a stylesheet.
@@ -318,13 +318,13 @@ impl<'a, 'c: 'a, 'th: 'c> State<'a, 'c, '_, 'th> {
                             }
                         }
                         SpliceNodes::Fragments(fragments) => {
-                            for fragment in fragments {
+                            for fragment in fragments.iter().flatten() {
                                 self.used_keyframes.extend(&fragment.keyframes);
                                 for at_root in &fragment.at_roots {
                                     self.transform(at_root, parent, root, ctx, depth);
                                 }
                             }
-                            if fragments.iter().any(|f| !f.is_empty) {
+                            if fragments.iter().flatten().any(|f| !f.is_empty) {
                                 parent.push(Node::Comment(FRAGMENTS));
                             }
                             self.fragments = fragments;
@@ -432,19 +432,52 @@ pub fn optimize_spliced<'a, 'c: 'a, 'th: 'c>(
     }
     removals.sort_by(|a, b| b.cmp(a));
     let mut removed: Vec<Path> = Vec::new();
-    for (root, path, span) in removals {
-        let tree = if root == Root::Main { &mut new_ast } else { &mut st.at_roots };
+    let mut mask: Vec<bool> = Vec::new();
+    let mut at = 0;
+    while at < removals.len() {
+        let (root, ref path, _) = removals[at];
+        let parent_path = path.split_last().map(|(_, p)| Path::from_slice(p)).unwrap_or_else(Path::new);
+        let mut end = at;
+        while end < removals.len()
+            && removals[end].0 == root
+            && Path::from_slice(removals[end].1.split_last().map_or(&[], |(_, p)| p)) == parent_path
+        {
+            end += 1;
+        }
+        let ranges = &removals[at..end];
+        at = end;
         if root == Root::Main && removed.iter().any(|r| path.starts_with(r)) {
             continue;
         }
-        let (index, parent_path) = path.split_last().map(|(i, p)| (*i, Path::from_slice(p))).unwrap_or((0, Path::new()));
+        let tree = if root == Root::Main { &mut new_ast } else { &mut st.at_roots };
         let Some(container) = children_at_mut(tree, &parent_path) else {
             continue;
         };
-        if index + span > container.len() {
-            continue;
+        let length = container.len();
+        let mut dropped = false;
+        for (_, range_path, span) in ranges {
+            let index = range_path.last().copied().unwrap_or(0);
+            let span = *span;
+            if index + span > length {
+                continue;
+            }
+            if mask.is_empty() {
+                mask.resize(length, false);
+            }
+            for drop in &mut mask[index..index + span] {
+                *drop = true;
+                dropped = true;
+            }
         }
-        container.drain(index..index + span);
+        if dropped {
+            let mut i = 0;
+            container.retain(|_| {
+                let keep = !mask[i];
+                i += 1;
+                keep
+            });
+            mask.clear();
+        }
         if root != Root::Main || !container.is_empty() || parent_path.is_empty() {
             continue;
         }
@@ -991,11 +1024,11 @@ struct Nester<'a, 'f> {
     parse_cache: FxHashMap<&'a str, orisu_allocator::Vec<'a, SNode<'a>>>,
     /// Where each merged level of a fragment landed, reused across fragments.
     levels: Vec<(usize, bool)>,
-    fragments: &'f [&'f Fragment<'a>],
+    fragments: &'f [Option<Fragment<'a>>],
 }
 
 impl<'a, 'f> Nester<'a, 'f> {
-    fn new(b: Builder<'a>, at_rule_stack: Vec<(&'a str, &'a str)>, fragments: &'f [&'f Fragment<'a>], capacity: usize) -> Self {
+    fn new(b: Builder<'a>, at_rule_stack: Vec<(&'a str, &'a str)>, fragments: &'f [Option<Fragment<'a>>], capacity: usize) -> Self {
         Nester {
             b,
             selector_stack: Vec::new(),
@@ -1012,7 +1045,7 @@ impl<'a, 'f> Nester<'a, 'f> {
     }
 
     fn splice(&mut self) {
-        for fragment in self.fragments {
+        for fragment in self.fragments.iter().flatten() {
             self.merge(&fragment.nested, &fragment.dedupe);
         }
         self.cursor = Cursor::None;
@@ -1435,7 +1468,7 @@ impl<'a, 'f> Nester<'a, 'f> {
 fn nest<'a>(
     ast: Nodes<'a>,
     at_rule_stack: Vec<(&'a str, &'a str)>,
-    fragments: &[&Fragment<'a>],
+    fragments: &[Option<Fragment<'a>>],
     alloc: &'a Allocator,
 ) -> (Nodes<'a>, Vec<Path>) {
     let mut n = Nester::new(Builder::new(alloc), at_rule_stack, fragments, ast.len());

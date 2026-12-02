@@ -11,7 +11,7 @@ use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, wal
 use orisu_candidate::CandidateKind;
 use orisu_candidate::attributify::Attributify;
 use orisu_diagnostics::{Code, Report, Span};
-use orisu_optimizer::{Splice, SpliceContext, SpliceNodes, ValueCache, fragments, optimize_spliced, polyfills, splice_context};
+use orisu_optimizer::{Fragment, Splice, SpliceContext, SpliceNodes, ValueCache, fragments, optimize_spliced, polyfills, splice_context};
 use orisu_parser::css as css_parser;
 use orisu_parser::escape::{escape, unescape};
 use orisu_parser::segment::segment;
@@ -86,6 +86,8 @@ pub struct Compiler<'a> {
     /// build gains nothing from them.
     splice_context: Option<SpliceContext<'a>>,
     utility_entries: std::vec::Vec<Entry<'a>>,
+    /// The fragment of each entry, built from the second render on and reused until the entry changes.
+    fragments: std::vec::Vec<Option<Fragment<'a>>>,
     scratch: Allocator,
     polyfills: u8,
     valid_candidates: IndexSet<&'a str, FxBuildHasher>,
@@ -155,6 +157,7 @@ pub fn compile<'a>(css: &'a str, alloc: &'a Allocator, mut options: Options<'_, 
         utilities_path,
         splice_context,
         utility_entries: std::vec::Vec::new(),
+        fragments: std::vec::Vec::new(),
         scratch: Allocator::new(),
         polyfills: options.polyfills,
         valid_candidates,
@@ -220,17 +223,16 @@ impl<'a> Compiler<'a> {
         if !did_add_external_variable && entries.is_empty() {
             return self.render();
         }
-        insert_sorted(&mut self.utility_entries, entries, &self.design_system);
+        insert_sorted(&mut self.utility_entries, &mut self.fragments, entries, &self.design_system);
         if let Some(cx) = &self.splice_context
             && self.renders > 0
         {
-            let pending: std::vec::Vec<usize> =
-                (0..self.utility_entries.len()).filter(|&i| self.utility_entries[i].fragment.is_none()).collect();
+            let pending: std::vec::Vec<usize> = (0..self.utility_entries.len()).filter(|&i| self.fragments[i].is_none()).collect();
             let nodes = pending.iter().map(|&i| self.utility_entries[i].node_ref(self.alloc));
             let built =
                 fragments(nodes, cx, &self.design_system.theme, &mut self.used_variables, self.polyfills, self.alloc, &mut self.values);
             for (i, fragment) in pending.into_iter().zip(built) {
-                self.utility_entries[i].fragment = fragment;
+                self.fragments[i] = fragment;
             }
         }
         self.css_stale = true;
@@ -254,14 +256,14 @@ impl<'a> Compiler<'a> {
             let mut css = self.css.take().unwrap_or_default();
             css.clear();
             let scratch = &self.scratch;
-            let fragments: Option<std::vec::Vec<_>> = self.utility_entries.iter().map(|entry| entry.fragment.as_ref()).collect();
-            let utilities: std::vec::Vec<_> = match fragments {
-                Some(_) => std::vec::Vec::new(),
-                None => self.utility_entries.iter().map(|entry| entry.node_ref(scratch)).collect(),
+            let ready = self.fragments.iter().all(Option::is_some);
+            let utilities: std::vec::Vec<_> = match ready {
+                true => std::vec::Vec::new(),
+                false => self.utility_entries.iter().map(|entry| entry.node_ref(scratch)).collect(),
             };
-            let nodes = match &fragments {
-                Some(fragments) => SpliceNodes::Fragments(fragments),
-                None => SpliceNodes::Nodes(&utilities),
+            let nodes = match ready {
+                true => SpliceNodes::Fragments(&self.fragments),
+                false => SpliceNodes::Nodes(&utilities),
             };
             let splice = self.utilities_path.as_deref().and_then(|path| node_at(&self.ast, path)).map(|at| Splice { at, nodes });
             let ast = optimize_spliced(
