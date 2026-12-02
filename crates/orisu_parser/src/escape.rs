@@ -28,6 +28,10 @@ pub fn escape(value: &str) -> Cow<'_, str> {
 }
 
 pub fn escape_into(value: &str, out: &mut impl Write) {
+    if !needs_escape(value) {
+        let _ = out.write_str(value);
+        return;
+    }
     if value == "-" {
         let _ = out.write_str("\\-");
         return;

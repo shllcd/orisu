@@ -11,6 +11,7 @@ The release workflow derives the version from them: `Breaking` or `Removed` bump
 
 ### Changed
 
+- Compiling and scanning is faster. Checkout [benchmarks](BENCHMARKS.md) for numbers.
 - Output and canonicalization follow Tailwind 4.3.5.
 
 ### Removed

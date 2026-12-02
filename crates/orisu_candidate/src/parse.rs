@@ -98,6 +98,10 @@ pub trait Registry<'a> {
     fn prefix(&self) -> Option<&str>;
     fn has_static_utility(&self, root: &str) -> bool;
     fn has_functional_utility(&self, root: &str) -> bool;
+    /// Both [`Registry::has_static_utility`] and [`Registry::has_functional_utility`] for `root`, in one lookup.
+    fn utility_kinds(&self, root: &str) -> (bool, bool) {
+        (self.has_static_utility(root), self.has_functional_utility(root))
+    }
     fn variant_kind(&self, root: &str) -> Option<VariantKind>;
     fn compounds_with(&self, root: &str, variant: &Variant<'a>) -> bool;
     /// Whether the compound variant `root` folds its `/modifier` into its inner variant.
@@ -169,7 +173,8 @@ pub fn parse_candidate<'a, R: Registry<'a> + ?Sized>(input: &'a str, registry: &
 
     let candidate = |kind| Candidate { kind, variants, important, raw: input };
 
-    if registry.has_static_utility(base) && !base.contains('[') {
+    let (has_static, has_functional) = registry.utility_kinds(base);
+    if has_static && !base.contains('[') {
         out.push(candidate(CandidateKind::Static { root: base }));
     }
 
@@ -284,7 +289,11 @@ pub fn parse_candidate<'a, R: Registry<'a> + ?Sized>(input: &'a str, registry: &
             push_root(root, Some(wrapped), &mut out);
         }
         _ => {
-            for (root, value, ()) in Roots::new(base_without_modifier, |root| registry.has_functional_utility(root).then_some(())) {
+            let functional = |root: &str| {
+                let found = if root.len() == base.len() { has_functional } else { registry.has_functional_utility(root) };
+                found.then_some(())
+            };
+            for (root, value, ()) in Roots::new(base_without_modifier, functional) {
                 if !push_root(root, value, &mut out) {
                     break;
                 }

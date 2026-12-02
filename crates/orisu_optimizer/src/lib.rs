@@ -18,6 +18,9 @@ pub mod polyfills {
     pub const ALL: u8 = AT_PROPERTY | COLOR_MIX;
 }
 
+/// A path from the root of the tree, as deep as the nesting of real stylesheets.
+type Path = smallvec::SmallVec<[usize; 4]>;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Root {
     Main,
@@ -27,7 +30,7 @@ enum Root {
 
 struct Entry<'a> {
     root: Root,
-    path: Vec<usize>,
+    path: Path,
     span: usize,
     property: &'a str,
     value: &'a str,
@@ -35,7 +38,7 @@ struct Entry<'a> {
 
 struct KeyframeEntry<'a> {
     root: Root,
-    path: Vec<usize>,
+    path: Path,
     params: &'a str,
 }
 
@@ -71,7 +74,7 @@ pub struct Fragment<'a> {
     is_empty: bool,
     nested: Nodes<'a>,
     /// The containers of `nested` whose declarations get deduplicated.
-    dedupe: Vec<Vec<usize>>,
+    dedupe: Vec<Path>,
     keyframes: Vec<&'a str>,
     at_roots: Nodes<'a>,
 }
@@ -90,16 +93,32 @@ struct State<'a, 't, 'th> {
     fallbacks_root: Nodes<'a>,
     fallbacks_universal: Nodes<'a>,
     deps: FxHashMap<&'a str, IndexSet<&'a str, FxBuildHasher>>,
+    /// The variables each value references, which many utilities repeat verbatim.
+    used_vars: FxHashMap<&'a str, smallvec::SmallVec<[&'a str; 4]>>,
     /// Where the node being transformed goes, as indices from the root.
-    path: Vec<usize>,
+    path: Path,
     defer_at_roots: bool,
     fragments: &'t [&'t Fragment<'a>],
 }
 
-pub(crate) fn track_used_variables<'a>(theme: &Theme<'_>, used: &mut UsedVars, raw: &'a str, alloc: &'a Allocator) {
-    for variable in extract_used_variables(raw, alloc) {
-        theme.mark_used_variable(variable, used);
+/// Whether `value` references a custom property. Cheaper than `memmem` for the short values a stylesheet repeats.
+#[inline]
+fn contains_var(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut at = 0;
+    while let Some(i) = memchr::memchr(b'v', &bytes[at..]) {
+        let i = at + i;
+        if bytes[i..].starts_with(b"var(") {
+            return true;
+        }
+        at = i + 1;
     }
+    false
+}
+
+#[inline]
+fn contains_ampersand(selector: &str) -> bool {
+    memchr::memchr(b'&', selector.as_bytes()).is_some()
 }
 
 fn keyframe_names(value: &str) -> impl Iterator<Item = &str> {
@@ -119,13 +138,17 @@ impl<'a, 'th: 'a> State<'a, '_, 'th> {
                     return;
                 }
                 let record = is_theme_var && !ctx.keyframes;
-                if value.contains("var(") {
+                if contains_var(value) {
                     if is_theme_var {
                         for variable in extract_used_variables(value, self.b.alloc) {
                             self.deps.entry(variable).or_default().insert(property);
                         }
                     } else {
-                        track_used_variables(self.theme, self.used, value, self.b.alloc);
+                        let theme = self.theme;
+                        let vars = self.used_vars.entry(value).or_insert_with(|| extract_used_variables(value, self.b.alloc));
+                        for &variable in vars.iter() {
+                            theme.mark_used_variable(variable, self.used);
+                        }
                     }
                 }
                 if property == "animation" {
@@ -136,7 +159,7 @@ impl<'a, 'th: 'a> State<'a, '_, 'th> {
                 let fallback = if self.polyfills & polyfills::COLOR_MIX != 0
                     && !ctx.supports_color_mix
                     && !ctx.keyframes
-                    && value.contains("color-mix(")
+                    && memchr::memmem::find(value.as_bytes(), b"color-mix(").is_some()
                 {
                     color_mix_fallback(value, self.theme, self.b.alloc)
                 } else {
@@ -208,7 +231,7 @@ impl<'a, 'th: 'a> State<'a, '_, 'th> {
                 let mut ctx = ctx;
                 if name == "@keyframes" {
                     ctx.keyframes = true;
-                } else if name == "@supports" && params.contains("color-mix(") {
+                } else if name == "@supports" && memchr::memmem::find(params.as_bytes(), b"color-mix(").is_some() {
                     ctx.supports_color_mix = true;
                 }
                 self.path.push(parent.len());
@@ -352,7 +375,8 @@ pub fn optimize_spliced<'a, 'th: 'a>(
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        path: Vec::new(),
+        used_vars: FxHashMap::default(),
+        path: Path::new(),
         defer_at_roots: false,
         fragments: &[],
     };
@@ -362,7 +386,7 @@ pub fn optimize_spliced<'a, 'th: 'a>(
     }
 
     let animate_prefix = theme.prefix_key("--animate-", alloc);
-    let mut removals: Vec<(Root, Vec<usize>, usize)> = Vec::new();
+    let mut removals: Vec<(Root, Path, usize)> = Vec::new();
     let theme_vars = std::mem::take(&mut st.theme_vars);
     for entry in theme_vars {
         let mut seen = FxHashSet::default();
@@ -377,13 +401,13 @@ pub fn optimize_spliced<'a, 'th: 'a>(
         removals.push((entry.root, entry.path, entry.span));
     }
     removals.sort_by(|a, b| b.cmp(a));
-    let mut removed: Vec<Vec<usize>> = Vec::new();
+    let mut removed: Vec<Path> = Vec::new();
     for (root, path, span) in removals {
         let tree = if root == Root::Main { &mut new_ast } else { &mut st.at_roots };
         if root == Root::Main && removed.iter().any(|r| path.starts_with(r)) {
             continue;
         }
-        let (index, parent_path) = path.split_last().map(|(i, p)| (*i, p.to_vec())).unwrap_or((0, Vec::new()));
+        let (index, parent_path) = path.split_last().map(|(i, p)| (*i, Path::from_slice(p))).unwrap_or((0, Path::new()));
         let Some(container) = children_at_mut(tree, &parent_path) else {
             continue;
         };
@@ -489,7 +513,7 @@ pub fn splice_context<'a>(ast: &[Node<'a>], path: &[usize]) -> Option<SpliceCont
                 nodes = children;
             }
             &Node::AtRule { name, params, nodes: ref children } if name != "@scope" && HOISTABLE.contains(&name) => {
-                if name == "@supports" && params.contains("color-mix(") {
+                if name == "@supports" && memchr::memmem::find(params.as_bytes(), b"color-mix(").is_some() {
                     cx.ctx.supports_color_mix = true;
                 }
                 cx.wrappers.push((name, params));
@@ -531,7 +555,8 @@ where
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        path: Vec::new(),
+        used_vars: FxHashMap::default(),
+        path: Path::new(),
         defer_at_roots: true,
         fragments: &[],
     };
@@ -765,6 +790,22 @@ fn is_standard_pseudo_element(node: &SNode<'_>) -> bool {
         && (!value.starts_with("::") || value.starts_with("::-") || STANDARD_PSEUDO_ELEMENTS.iter().any(|p| p.eq_ignore_ascii_case(value)))
 }
 
+/// Whether the selector text holds a pseudo-element, the only way any of its parts can never match. A cheaper stand-in for
+/// parsing it, since almost no selector has one.
+fn has_pseudo_element(selector: &str) -> bool {
+    const LEGACY: [&[u8]; 4] = [b":before", b":after", b":first-line", b":first-letter"];
+    let bytes = selector.as_bytes();
+    let mut from = 0;
+    while let Some(at) = memchr::memchr(b':', &bytes[from..]) {
+        let rest = &bytes[from + at..];
+        if rest.starts_with(b"::") || LEGACY.iter().any(|name| rest.len() >= name.len() && rest[..name.len()].eq_ignore_ascii_case(name)) {
+            return true;
+        }
+        from += at + 1;
+    }
+    false
+}
+
 /// A pseudo-element can only be followed by pseudo-classes, so a selector with a combinator after one matches nothing.
 fn can_never_match(ast: &[SNode<'_>]) -> bool {
     !ast.is_empty() && ast.iter().all(is_dead_selector)
@@ -796,7 +837,7 @@ fn contains_scope(nodes: &[Node<'_>]) -> bool {
 
 enum Cursor {
     None,
-    At(Vec<usize>),
+    At(Path),
     Detached,
 }
 
@@ -914,7 +955,7 @@ struct Nester<'a, 'f> {
     at_rule_stack: Vec<(&'a str, &'a str)>,
     cursor: Cursor,
     seen_props: FxHashSet<&'a str>,
-    dedupe: IndexSet<Vec<usize>, FxBuildHasher>,
+    dedupe: IndexSet<Path, FxBuildHasher>,
     result: Nodes<'a>,
     parse_cache: FxHashMap<&'a str, orisu_allocator::Vec<'a, SNode<'a>>>,
     fragments: &'f [&'f Fragment<'a>],
@@ -944,9 +985,9 @@ impl<'a, 'f> Nester<'a, 'f> {
     }
 
     /// Appends nodes nested on their own, joining the first of each level with the last node at that level like `emit` does.
-    fn merge(&mut self, nodes: &[Node<'a>], dedupe: &[Vec<usize>]) {
+    fn merge(&mut self, nodes: &[Node<'a>], dedupe: &[Path]) {
         let alloc = self.b.alloc;
-        let mut path = Vec::new();
+        let mut path = Path::new();
         let mut levels: Vec<(usize, bool)> = Vec::new();
         let mut nodes = nodes;
         while let Some((first, rest)) = nodes.split_first() {
@@ -982,7 +1023,7 @@ impl<'a, 'f> Nester<'a, 'f> {
         }
         for fpath in dedupe {
             let mut on_chain = true;
-            let mut rpath = Vec::with_capacity(fpath.len());
+            let mut rpath = Path::with_capacity(fpath.len());
             for (depth, &i) in fpath.iter().enumerate() {
                 match levels.get(depth) {
                     Some(&(base, merged)) if on_chain => {
@@ -1005,7 +1046,7 @@ impl<'a, 'f> Nester<'a, 'f> {
         let parent_ast = self.parse_cache.entry(last).or_insert_with(|| sp::parse_in(last, alloc));
         let last_is_list = parent_ast.len() == 1 && matches!(parent_ast[0], SNode::List(_));
         let wrapped: &'a str = orisu_allocator::afmt!(alloc, ":is({last})");
-        if selector.contains('&') {
+        if contains_ampersand(selector) {
             let nctx = NestCtx { last, wrapped, parent_ast };
             let mut ast = sp::parse_in(selector, alloc);
             let mut changed = false;
@@ -1021,7 +1062,7 @@ impl<'a, 'f> Nester<'a, 'f> {
     }
 
     fn can_never_match(&self, selector: &str) -> bool {
-        selector.contains(':')
+        has_pseudo_element(selector)
             && selector.bytes().any(|b| matches!(b, b' ' | b'>' | b'+' | b'~'))
             && can_never_match(&sp::parse_in(self.b.alloc.str(selector), self.b.alloc))
     }
@@ -1034,7 +1075,7 @@ impl<'a, 'f> Nester<'a, 'f> {
     fn enter_rule(&mut self, selector: &'a str) -> bool {
         let alloc = self.b.alloc;
         if self.selector_stack.is_empty() {
-            if selector.contains('&') {
+            if contains_ampersand(selector) {
                 let scope = if self.at_rule_stack.iter().any(|&(name, _)| name == "@scope") { ":where(:scope)" } else { ":scope" };
                 let mut ast = sp::parse_in(selector, alloc);
                 let mut changed = false;
@@ -1091,7 +1132,7 @@ impl<'a, 'f> Nester<'a, 'f> {
         let alloc = self.b.alloc;
         let is_variant = self.source == Some(Source::Variant);
         let parent = self.selector_stack.last().map(|&(s, _)| s);
-        if !params.contains('&') && (is_variant || parent.is_none()) {
+        if !contains_ampersand(params) && (is_variant || parent.is_none()) {
             return Some((params, false));
         }
         let mut ast = vp::parse(params, alloc);
@@ -1121,7 +1162,7 @@ impl<'a, 'f> Nester<'a, 'f> {
                     self.substitute(part.trim(), parent, &mut out);
                 }
                 consumed = true;
-            } else if selector.contains('&') {
+            } else if contains_ampersand(selector) {
                 let replacement = if is_end { ":where(:scope)" } else { parent.unwrap_or(":scope") };
                 self.substitute(selector, replacement, &mut out);
                 consumed |= !is_end && parent.is_some();
@@ -1292,7 +1333,7 @@ impl<'a, 'f> Nester<'a, 'f> {
             self.seen_props.insert(property);
         }
 
-        let mut target_path: Vec<usize> = Vec::new();
+        let mut target_path = Path::new();
         let mut offset = 0;
         {
             let mut target: &Nodes<'a> = &self.result;
@@ -1362,7 +1403,7 @@ fn nest<'a>(
     at_rule_stack: Vec<(&'a str, &'a str)>,
     fragments: &[&Fragment<'a>],
     alloc: &'a Allocator,
-) -> (Nodes<'a>, Vec<Vec<usize>>) {
+) -> (Nodes<'a>, Vec<Path>) {
     let mut n = Nester::new(Builder::new(alloc), at_rule_stack, fragments, ast.len());
     for node in ast {
         n.visit(node);
@@ -1370,7 +1411,7 @@ fn nest<'a>(
     (n.result, n.dedupe.into_iter().collect())
 }
 
-fn dedupe_decls(ast: &mut Nodes<'_>, mut paths: Vec<Vec<usize>>) {
+fn dedupe_decls(ast: &mut Nodes<'_>, mut paths: Vec<Path>) {
     paths.sort_by(|a, b| b.cmp(a));
     for path in paths {
         let Some(nodes) = children_at_mut(ast, &path) else {

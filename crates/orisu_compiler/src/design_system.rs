@@ -99,6 +99,11 @@ impl<'s, 'a> Session<'s, 'a> {
         Cx { theme: &self.ds.theme, alloc: self.alloc, inline: self.inline }
     }
 
+    /// Reserves room for the parse results of `candidates` classes that are not cached yet.
+    pub fn reserve(&mut self, candidates: usize) {
+        self.caches.parsed_candidates.reserve(candidates);
+    }
+
     /// Returns the arena-interned raw string together with its parsed candidates.
     pub fn parse_candidate(&mut self, raw: &str) -> (&'a str, &'a [Candidate<'a>]) {
         if let Some((&raw, &candidates)) = self.caches.parsed_candidates.get_key_value(raw) {
@@ -116,6 +121,13 @@ impl<'s, 'a> Session<'s, 'a> {
         if let Some(&rules) = self.caches.compiled.get(&key) {
             return rules;
         }
+        let rules = self.compile_ast_nodes_uncached(candidate, respect_important);
+        self.caches.compiled.insert(key, rules);
+        rules
+    }
+
+    /// Like [`Session::compile_ast_nodes`], without memoizing: for callers that compile a candidate once.
+    pub fn compile_ast_nodes_uncached(&mut self, candidate: &Candidate<'a>, respect_important: bool) -> &'a [CompiledRule<'a>] {
         let mut rules = compile::compile_ast_nodes(candidate, self, respect_important);
         for rule in &mut rules {
             if substitute_functions(std::slice::from_mut(&mut rule.node), self).is_err() {
@@ -123,9 +135,7 @@ impl<'s, 'a> Session<'s, 'a> {
                 break;
             }
         }
-        let rules: &'a [CompiledRule<'a>] = self.alloc.alloc_slice_fill_iter(rules);
-        self.caches.compiled.insert(key, rules);
-        rules
+        self.alloc.alloc_slice_fill_iter(rules)
     }
 
     /// The declarations a class sets, computed from the utility data without compiling it; `None` when it needs a handler.
@@ -219,6 +229,15 @@ impl<'a> Registry<'a> for Session<'_, 'a> {
     #[inline]
     fn has_functional_utility(&self, root: &str) -> bool {
         self.utilities.has(root, UtilityKind::Functional)
+    }
+
+    #[inline]
+    fn utility_kinds(&self, root: &str) -> (bool, bool) {
+        let utilities = self.utilities.get(root);
+        (
+            utilities.iter().any(|utility| utility.kind == UtilityKind::Static),
+            utilities.iter().any(|utility| utility.kind == UtilityKind::Functional),
+        )
     }
 
     #[inline]

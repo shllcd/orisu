@@ -49,13 +49,16 @@ impl<'a> Extractor<'a> {
     }
 
     pub fn extract(&mut self) -> Vec<Extracted<'a>> {
-        let mut in_flight_spans: Vec<Span> = Vec::with_capacity(15);
+        let mut extracted = Vec::new();
+        self.extract_into(&mut extracted, &mut Vec::new());
+        extracted
+    }
 
-        let mut extracted = Vec::with_capacity(100);
-
+    /// Like [`Extractor::extract`], appending to buffers a caller keeps across lines to save an allocation per line.
+    pub fn extract_into(&mut self, extracted: &mut Vec<Extracted<'a>>, in_flight_spans: &mut Vec<Span>) {
         let len = self.cursor.input.len();
 
-        {
+        if memchr::memmem::find(self.cursor.input, b"--").is_some() {
             let cursor = &mut self.cursor.clone();
             while cursor.pos < len {
                 if cursor.curr().is_ascii_whitespace() {
@@ -84,23 +87,18 @@ impl<'a> Extractor<'a> {
                 match self.candidate_machine.next(cursor) {
                     MachineState::Done(span) => {
                         in_flight_spans.push(span);
-                        extract_sub_candidates(before..span.start, cursor, &mut in_flight_spans);
+                        extract_sub_candidates(before..span.start, cursor, in_flight_spans);
                     }
                     MachineState::Idle => {
-                        extract_sub_candidates(before..cursor.pos.min(cursor.input.len()), cursor, &mut in_flight_spans);
+                        extract_sub_candidates(before..cursor.pos.min(cursor.input.len()), cursor, in_flight_spans);
                     }
                 }
 
                 cursor.advance();
             }
 
-            if !in_flight_spans.is_empty() {
-                extracted
-                    .extend(drop_covered_spans(in_flight_spans).iter().map(|span| Extracted::Candidate(span.slice(self.cursor.input))));
-            }
+            drop_covered_spans(in_flight_spans, self.cursor.input, extracted);
         }
-
-        extracted
     }
 
     pub fn extract_variables_from_css(&mut self) -> Vec<Extracted<'a>> {
@@ -158,22 +156,19 @@ fn extract_sub_candidates(range: std::ops::Range<usize>, cursor: &cursor::Cursor
     }
 }
 
-fn drop_covered_spans(mut spans: Vec<Span>) -> Vec<Span> {
+fn drop_covered_spans<'a>(spans: &mut Vec<Span>, input: &'a [u8], out: &mut Vec<Extracted<'a>>) {
     if spans.len() <= 1 {
-        return spans;
-    }
+        out.extend(spans.iter().map(|span| Extracted::Candidate(span.slice(input))));
+    } else {
+        spans.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
 
-    spans.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
-
-    let mut result = Vec::with_capacity(spans.len());
-    let mut max_end = None;
-
-    for span in spans {
-        if max_end.is_none_or(|end| span.end > end) {
-            result.push(span);
-            max_end = Some(span.end);
+        let mut max_end = None;
+        for span in spans.iter() {
+            if max_end.is_none_or(|end| span.end > end) {
+                out.push(Extracted::Candidate(span.slice(input)));
+                max_end = Some(span.end);
+            }
         }
     }
-
-    result
+    spans.clear();
 }

@@ -12,4 +12,6 @@ orisu_ast.workspace = true
 orisu_parser.workspace = true
 orisu_theme.workspace = true
 indexmap.workspace = true
+memchr.workspace = true
 rustc-hash.workspace = true
+smallvec.workspace = true

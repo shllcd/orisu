@@ -848,11 +848,13 @@ name = "orisu_optimizer"
 version = "0.1.0"
 dependencies = [
  "indexmap",
+ "memchr",
  "orisu_allocator",
  "orisu_ast",
  "orisu_parser",
  "orisu_theme",
  "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]
@@ -889,6 +891,7 @@ dependencies = [
  "dunce",
  "fast-glob",
  "globwalk",
+ "memchr",
  "orisu_candidate",
  "orisu_ignore",
  "rayon",

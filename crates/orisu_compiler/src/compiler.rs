@@ -2,12 +2,12 @@
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
 use crate::braces::expand_braces;
-use crate::compile::{Entry, compile_candidates, compile_entries, insert_sorted};
+use crate::compile::{Entry, compile_candidates, compile_entries_memoized, insert_sorted};
 use crate::css_functions::substitute_functions;
 use crate::design_system::{Caches, DesignSystem, ExtensionRef, Session};
 use indexmap::{IndexMap, IndexSet};
 use orisu_allocator::{AllocExt, Allocator, Vec};
-use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, walk, walk_scoped};
+use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, walk, walk_scoped, write_css};
 use orisu_candidate::CandidateKind;
 use orisu_candidate::attributify::Attributify;
 use orisu_diagnostics::{Code, Report, Span};
@@ -93,7 +93,9 @@ pub struct Compiler<'a> {
     default_did_change: bool,
     /// How many of `valid_candidates` were compiled into `utility_entries`.
     compiled_candidates: usize,
+    /// The last output, kept so its buffer is reused by the next render.
     css: Option<String>,
+    css_stale: bool,
     renders: u32,
     delivered: Option<u32>,
 }
@@ -158,6 +160,7 @@ pub fn compile<'a>(css: &'a str, alloc: &'a Allocator, mut options: Options<'_, 
         default_did_change,
         compiled_candidates: 0,
         css: None,
+        css_stale: false,
         renders: 0,
         delivered: None,
     })
@@ -184,6 +187,8 @@ impl<'a> Compiler<'a> {
         let mut did_add_external_variable = false;
         let ds = &self.design_system;
         let previous_size = self.valid_candidates.len();
+        let candidates = candidates.into_iter();
+        self.valid_candidates.reserve(candidates.size_hint().0);
         for candidate in candidates {
             if ds.invalid_candidates.contains(candidate) {
                 continue;
@@ -205,7 +210,8 @@ impl<'a> Compiler<'a> {
         let fresh = self.valid_candidates.get_range(self.compiled_candidates..).into_iter().flatten().copied();
         let alloc = self.alloc;
         let mut session = Session::new(ds, alloc, &mut self.caches);
-        let entries = compile_entries(fresh, &mut session, true, |c| invalid.push(alloc.str(c)));
+        session.reserve(self.valid_candidates.len() - self.compiled_candidates);
+        let entries = compile_entries_memoized(fresh, &mut session, true, false, |c| invalid.push(alloc.str(c)));
         self.compiled_candidates = self.valid_candidates.len();
         self.design_system.invalid_candidates.extend(invalid);
         if !did_add_external_variable && entries.is_empty() {
@@ -223,7 +229,7 @@ impl<'a> Compiler<'a> {
                 self.utility_entries[i].fragment = fragment;
             }
         }
-        self.css = None;
+        self.css_stale = true;
         self.render()
     }
 
@@ -237,9 +243,12 @@ impl<'a> Compiler<'a> {
     }
 
     fn render(&mut self) -> &str {
-        if self.css.is_none() {
+        if self.css.is_none() || self.css_stale {
             self.renders += 1;
+            self.css_stale = false;
             self.scratch.reset();
+            let mut css = self.css.take().unwrap_or_default();
+            css.clear();
             let scratch = &self.scratch;
             let fragments: Option<std::vec::Vec<_>> = self.utility_entries.iter().map(|entry| entry.fragment.as_ref()).collect();
             let utilities: std::vec::Vec<_> = match fragments {
@@ -252,7 +261,11 @@ impl<'a> Compiler<'a> {
             };
             let splice = self.utilities_path.as_deref().and_then(|path| node_at(&self.ast, path)).map(|at| Splice { at, nodes });
             let ast = optimize_spliced(&self.ast, splice, &self.design_system.theme, &mut self.used_variables, self.polyfills, scratch);
-            self.css = Some(to_css(&ast));
+            if css.capacity() == 0 {
+                css = String::with_capacity(ast.len() * 96);
+            }
+            write_css(&ast, &mut css);
+            self.css = Some(css);
         }
         self.css.as_deref().unwrap_or_default()
     }

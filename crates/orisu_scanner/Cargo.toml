@@ -15,6 +15,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 walkdir = "2.5.0"
 dunce = "1.0.5"
+memchr.workspace = true
 bexpand = "1.2.0"
 fast-glob = "0.4.3"
 regex = "1.11.1"

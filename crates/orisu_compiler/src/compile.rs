@@ -96,11 +96,25 @@ pub fn compile_entries<'a, 's>(
     raw_candidates: impl IntoIterator<Item = &'s str>,
     ds: &mut Session<'_, 'a>,
     respect_important: bool,
+    on_invalid: impl FnMut(&str),
+) -> std::vec::Vec<Entry<'a>> {
+    compile_entries_memoized(raw_candidates, ds, respect_important, true, on_invalid)
+}
+
+/// Like [`compile_entries`], skipping the compile cache when every candidate is known to be new.
+pub(crate) fn compile_entries_memoized<'a, 's>(
+    raw_candidates: impl IntoIterator<Item = &'s str>,
+    ds: &mut Session<'_, 'a>,
+    respect_important: bool,
+    memoized: bool,
     mut on_invalid: impl FnMut(&str),
 ) -> std::vec::Vec<Entry<'a>> {
-    let mut matches: std::vec::Vec<(&'a str, &'a [Candidate<'a>], Option<Retarget<'a>>)> = std::vec::Vec::new();
+    let raw_candidates = raw_candidates.into_iter();
+    let (lower, _) = raw_candidates.size_hint();
+    let mut matches: std::vec::Vec<(&'a str, &'a [Candidate<'a>], Option<Retarget<'a>>)> = std::vec::Vec::with_capacity(lower);
+    let any_invalid = !ds.invalid_candidates.is_empty();
     for raw in raw_candidates {
-        if ds.invalid_candidates.contains(raw) {
+        if any_invalid && ds.invalid_candidates.contains(raw) {
             on_invalid(raw);
             continue;
         }
@@ -124,11 +138,15 @@ pub fn compile_entries<'a, 's>(
         matches.push((raw, candidates, target));
     }
 
-    let mut entries = std::vec::Vec::new();
+    let mut entries = std::vec::Vec::with_capacity(matches.len());
     for (raw, candidates, target) in matches {
         let mut found = false;
         for candidate in candidates {
-            let rules = ds.compile_ast_nodes(candidate, respect_important);
+            let rules = if memoized {
+                ds.compile_ast_nodes(candidate, respect_important)
+            } else {
+                ds.compile_ast_nodes_uncached(candidate, respect_important)
+            };
             if rules.is_empty() {
                 continue;
             }
@@ -155,6 +173,7 @@ pub(crate) fn insert_sorted<'a>(entries: &mut std::vec::Vec<Entry<'a>>, fresh: s
         *entries = fresh;
         return;
     }
+    entries.reserve(fresh.len());
     let mut from = 0;
     for entry in fresh {
         let at = from + entries[from..].partition_point(|e| compare_sorting(ds, &e.sorting, &entry.sorting).is_le());

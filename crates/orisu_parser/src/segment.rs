@@ -1,12 +1,31 @@
 // Portions ported from Tailwind CSS (https://github.com/tailwindlabs/tailwindcss),
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
-use orisu_ast::bytes::string_end;
+use orisu_ast::bytes::{ByteTable, string_end};
 use smallvec::SmallVec;
 
 pub type Segments<'a> = SmallVec<[&'a str; 8]>;
 
+/// The characters that make a separator part of a nested value rather than a split point.
+static NESTING: ByteTable = ByteTable::new(b"\\'\"([{");
+
 pub fn segment(input: &str, separator: u8) -> Segments<'_> {
+    let bytes = input.as_bytes();
+    let mut parts = Segments::new();
+    let mut last = 0;
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if byte == separator {
+            parts.push(&input[last..idx]);
+            last = idx + 1;
+        } else if NESTING.has(byte) {
+            return segment_nested(input, separator);
+        }
+    }
+    parts.push(&input[last..]);
+    parts
+}
+
+fn segment_nested(input: &str, separator: u8) -> Segments<'_> {
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut stack: SmallVec<[u8; 16]> = SmallVec::new();

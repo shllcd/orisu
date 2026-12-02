@@ -2,7 +2,6 @@
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
 use crate::design_system::Session;
-use memchr::memmem;
 use orisu_allocator::{AllocExt, Vec};
 use orisu_ast::Node;
 use orisu_ast::bytes::trim;
@@ -13,9 +12,17 @@ use orisu_theme::Inline;
 
 #[inline]
 pub fn has_theme_function(value: &str) -> bool {
-    memmem::find(value.as_bytes(), b"theme(").is_some()
-        || memmem::find(value.as_bytes(), b"--alpha(").is_some()
-        || memmem::find(value.as_bytes(), b"--spacing(").is_some()
+    let bytes = value.as_bytes();
+    let mut from = 0;
+    while let Some(at) = memchr::memchr(b'(', &bytes[from..]) {
+        let end = from + at;
+        let head = &bytes[..end];
+        if head.ends_with(b"theme") || head.ends_with(b"--alpha") || head.ends_with(b"--spacing") {
+            return true;
+        }
+        from = end + 1;
+    }
+    false
 }
 
 /// Replaces `--alpha()`, `--spacing()`, `--theme()` and `theme()` calls; returns whether any were present.

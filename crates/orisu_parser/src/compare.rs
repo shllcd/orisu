@@ -81,20 +81,26 @@ pub enum Direction {
     Desc,
 }
 
+/// Compares what precedes a size's number: the text before a `(`, or the characters that are neither digits nor dots.
+fn bucket_cmp(a: &str, z: &str) -> Ordering {
+    fn rest(s: &str) -> impl Iterator<Item = u8> + '_ {
+        s.bytes().filter(|b| !b.is_ascii_digit() && *b != b'.')
+    }
+    match (a.find('('), z.find('(')) {
+        (Some(i), Some(j)) => a[..i].cmp(&z[..j]),
+        (Some(i), None) => a[..i].bytes().cmp(rest(z)),
+        (None, Some(j)) => rest(a).cmp(z[..j].bytes()),
+        (None, None) => rest(a).cmp(rest(z)),
+    }
+}
+
 pub fn compare_breakpoints(a: &str, z: &str, direction: Direction) -> Ordering {
     if a == z {
         return Ordering::Equal;
     }
-    let bucket = |s: &str| -> String {
-        match s.find('(') {
-            Some(i) => s[..i].to_owned(),
-            None => s.chars().filter(|c| !c.is_ascii_digit() && *c != '.').collect(),
-        }
-    };
-    let ab = bucket(a);
-    let zb = bucket(z);
-    if ab != zb {
-        return ab.cmp(&zb);
+    let units = bucket_cmp(a, z);
+    if units.is_ne() {
+        return units;
     }
     let order = parse_float(a).zip(parse_float(z)).and_then(|(x, y)| (x - y).partial_cmp(&0.0));
     match order {
