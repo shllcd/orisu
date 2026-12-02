@@ -157,7 +157,6 @@ interface Binding {
 
 const BINDINGS: Record<string, string[]> = {
   "darwin-arm64": ["darwin-arm64"],
-  "darwin-x64": ["darwin-x64"],
   "linux-x64": ["linux-x64-gnu", "linux-x64-musl"],
   "linux-arm64": ["linux-arm64-gnu", "linux-arm64-musl"],
   "win32-x64": ["win32-x64-msvc"],

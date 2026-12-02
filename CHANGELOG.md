@@ -16,6 +16,7 @@ The release workflow derives the version from them: `Breaking` or `Removed` bump
 
 ### Removed
 
+- macOS x64 builds: the `@orisu/binding-darwin-x64` package is no longer published.
 - Removed `mangle` option of the Vite plugin.
 
 ### Fixed
