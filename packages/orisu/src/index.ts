@@ -32,12 +32,24 @@ export interface CompileOptions {
  * `style`, `main` and `index.css`. */
 export const resolveCss = (id: string, base: string): string | undefined => native.resolveCss(id, base) ?? undefined;
 
+/** Imported stylesheets of this process, so that a rebuild reads an unchanged file from memory. */
+const stylesheets = new Map<string, { mtimeMs: number; size: number; content: string }>();
+
+const readStylesheet = async (file: string): Promise<string> => {
+  const stat = await fs.stat(file);
+  const cached = stylesheets.get(file);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.content;
+  const content = await fs.readFile(file, "utf8");
+  stylesheets.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, content });
+  return content;
+};
+
 const loadStylesheet = async (id: string, base: string, options: CompileOptions): Promise<native.LoadedStylesheet> => {
   const resolved = (await options.customCssResolver?.(id, base)) || resolveCss(id, base);
   if (!resolved) throw new Error(`Could not resolve '${id}' from '${base}'`);
   options.onDependency?.(resolved);
   const sheetBase = path.dirname(resolved);
-  let content = await fs.readFile(resolved, "utf8");
+  let content = await readStylesheet(resolved);
   if (options.shouldRewriteUrls) content = rewriteUrls(content, sheetBase, options.base);
   return { path: resolved, base: sheetBase, content };
 };

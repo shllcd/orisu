@@ -79,30 +79,49 @@ pub struct Fragment<'a> {
     at_roots: Nodes<'a>,
 }
 
-/// The custom properties each value references, kept by a caller that renders one stylesheet more than once.
-pub struct UsedVarCache<'c> {
+/// What a render needs to know about a declaration's value, worked out once per value instead of once per render.
+pub struct ValueCache<'c> {
     alloc: &'c Allocator,
-    values: FxHashMap<&'c str, &'c [&'c str]>,
+    index: FxHashMap<&'c str, u32>,
+    values: Vec<Value<'c>>,
 }
 
-impl<'c> UsedVarCache<'c> {
+struct Value<'c> {
+    /// The custom properties the value references.
+    vars: &'c [&'c str],
+    /// The plain fallback of a `color-mix(…)` value, `None` when the value has none.
+    fallback: Option<&'c str>,
+}
+
+impl<'c> ValueCache<'c> {
     pub fn new(alloc: &'c Allocator) -> Self {
-        Self { alloc, values: FxHashMap::default() }
+        Self { alloc, index: FxHashMap::default(), values: Vec::new() }
     }
 
-    /// The variables `value` references, decomposed once per value.
-    fn of(&mut self, value: &str) -> &'c [&'c str] {
-        if let Some(&vars) = self.values.get(value) {
-            return vars;
-        }
-        let key = self.alloc.str(value);
-        let vars = self.alloc.alloc_slice_copy(&extract_used_variables(key, self.alloc));
-        self.values.insert(key, vars);
-        vars
+    /// The properties, the `color-mix(…)` flag and the fallback of `value`, all worked out on the first render that
+    /// asks for them.
+    fn of<'th>(&mut self, value: &str, theme: &Theme<'th>) -> &mut Value<'c>
+    where
+        'th: 'c,
+    {
+        let index = match self.index.get(value) {
+            Some(&index) => index,
+            None => {
+                let alloc = self.alloc;
+                let key = alloc.str(value);
+                let vars = alloc.alloc_slice_copy(&extract_used_variables(key, alloc));
+                let fallback = has_color_mix(key).then(|| color_mix_fallback(key, theme, alloc)).flatten();
+                let index = self.values.len() as u32;
+                self.values.push(Value { vars, fallback });
+                self.index.insert(key, index);
+                index
+            }
+        };
+        &mut self.values[index as usize]
     }
 }
 
-struct State<'a, 'c: 'a, 't, 'th> {
+struct State<'a, 'c: 'a, 't, 'th: 'c> {
     b: Builder<'a>,
     theme: &'t Theme<'th>,
     used: &'t mut UsedVars,
@@ -116,8 +135,7 @@ struct State<'a, 'c: 'a, 't, 'th> {
     fallbacks_root: Nodes<'a>,
     fallbacks_universal: Nodes<'a>,
     deps: FxHashMap<&'a str, IndexSet<&'a str, FxBuildHasher>>,
-    /// The variables each value references, which many utilities repeat verbatim.
-    used_vars: &'t mut UsedVarCache<'c>,
+    values: &'t mut ValueCache<'c>,
     /// Where the node being transformed goes, as indices from the root.
     path: Path,
     defer_at_roots: bool,
@@ -133,21 +151,6 @@ fn has_color_mix(text: &str) -> bool {
     COLOR_MIX.find(text.as_bytes()).is_some()
 }
 
-/// Whether `value` references a custom property. Cheaper than `memmem` for the short values a stylesheet repeats.
-#[inline]
-fn contains_var(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    let mut at = 0;
-    while let Some(i) = memchr::memchr(b'v', &bytes[at..]) {
-        let i = at + i;
-        if bytes[i..].starts_with(b"var(") {
-            return true;
-        }
-        at = i + 1;
-    }
-    false
-}
-
 #[inline]
 fn contains_ampersand(selector: &str) -> bool {
     memchr::memchr(b'&', selector.as_bytes()).is_some()
@@ -157,7 +160,7 @@ fn keyframe_names(value: &str) -> impl Iterator<Item = &str> {
     value.split(|c: char| c.is_whitespace() || c == ',')
 }
 
-impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
+impl<'a, 'c: 'a, 'th: 'c> State<'a, 'c, '_, 'th> {
     fn transform(&mut self, node: &Node<'a>, parent: &mut Nodes<'a>, root: Root, ctx: OCtx, depth: usize) {
         match node {
             &Node::Decl { property, value, important } => {
@@ -170,15 +173,15 @@ impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
                     return;
                 }
                 let record = is_theme_var && !ctx.keyframes;
-                if contains_var(value) {
+                let theme = self.theme;
+                let info = self.values.of(value, theme);
+                if !info.vars.is_empty() {
                     if is_theme_var {
-                        for variable in extract_used_variables(value, self.b.alloc) {
+                        for &variable in info.vars {
                             self.deps.entry(variable).or_default().insert(property);
                         }
                     } else {
-                        let theme = self.theme;
-                        let vars = self.used_vars.of(value);
-                        for &variable in vars {
+                        for &variable in info.vars {
                             theme.mark_used_variable(variable, self.used);
                         }
                     }
@@ -189,11 +192,7 @@ impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
                     }
                 }
                 let fallback =
-                    if self.polyfills & polyfills::COLOR_MIX != 0 && !ctx.supports_color_mix && !ctx.keyframes && has_color_mix(value) {
-                        color_mix_fallback(value, self.theme, self.b.alloc)
-                    } else {
-                        None
-                    };
+                    info.fallback.filter(|_| self.polyfills & polyfills::COLOR_MIX != 0 && !ctx.supports_color_mix && !ctx.keyframes);
                 let index = parent.len();
                 let declaration = Node::Decl { property, value: Some(value), important };
                 let span = match fallback {
@@ -378,17 +377,17 @@ pub fn optimize_ast<'a, 'th: 'a>(
     polyfill_flags: u8,
     alloc: &'a Allocator,
 ) -> Nodes<'a> {
-    optimize_spliced(ast, None, theme, used, polyfill_flags, alloc, &mut UsedVarCache::new(alloc))
+    optimize_spliced(ast, None, theme, used, polyfill_flags, alloc, &mut ValueCache::new(alloc))
 }
 
-pub fn optimize_spliced<'a, 'c: 'a, 'th: 'a>(
+pub fn optimize_spliced<'a, 'c: 'a, 'th: 'c>(
     ast: &[Node<'a>],
     splice: Option<Splice<'_, 'a>>,
     theme: &Theme<'th>,
     used: &mut UsedVars,
     polyfill_flags: u8,
     alloc: &'a Allocator,
-    used_vars: &mut UsedVarCache<'c>,
+    values: &mut ValueCache<'c>,
 ) -> Nodes<'a> {
     let b = Builder::new(alloc);
     let mut st = State {
@@ -405,7 +404,7 @@ pub fn optimize_spliced<'a, 'c: 'a, 'th: 'a>(
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        used_vars,
+        values,
         path: Path::new(),
         defer_at_roots: false,
         fragments: &[],
@@ -418,8 +417,9 @@ pub fn optimize_spliced<'a, 'c: 'a, 'th: 'a>(
     let animate_prefix = theme.prefix_key("--animate-", alloc);
     let mut removals: Vec<(Root, Path, usize)> = Vec::new();
     let theme_vars = std::mem::take(&mut st.theme_vars);
+    let mut seen = FxHashSet::default();
     for entry in theme_vars {
-        let mut seen = FxHashSet::default();
+        seen.clear();
         if st.is_variable_used(entry.property, &mut seen) {
             if entry.property.starts_with(animate_prefix) {
                 for name in keyframe_names(entry.value) {
@@ -559,14 +559,14 @@ pub fn splice_context<'a>(ast: &[Node<'a>], path: &[usize]) -> Option<SpliceCont
 
 /// One fragment per node, `None` where the node declares theme variables, which only the whole stylesheet can prune, or
 /// becomes something other than rules.
-pub fn fragments<'a, 'th: 'a, 'n>(
+pub fn fragments<'a, 'c: 'a, 'th: 'c, 'n>(
     nodes: impl IntoIterator<Item = &'n Node<'a>>,
     cx: &SpliceContext<'a>,
     theme: &Theme<'th>,
     used: &mut UsedVars,
     polyfill_flags: u8,
     alloc: &'a Allocator,
-    used_vars: &mut UsedVarCache<'a>,
+    values: &mut ValueCache<'c>,
 ) -> Vec<Option<Fragment<'a>>>
 where
     'a: 'n,
@@ -586,7 +586,7 @@ where
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        used_vars,
+        values,
         path: Path::new(),
         defer_at_roots: true,
         fragments: &[],
@@ -989,6 +989,8 @@ struct Nester<'a, 'f> {
     dedupe: IndexSet<Path, FxBuildHasher>,
     result: Nodes<'a>,
     parse_cache: FxHashMap<&'a str, orisu_allocator::Vec<'a, SNode<'a>>>,
+    /// Where each merged level of a fragment landed, reused across fragments.
+    levels: Vec<(usize, bool)>,
     fragments: &'f [&'f Fragment<'a>],
 }
 
@@ -1004,6 +1006,7 @@ impl<'a, 'f> Nester<'a, 'f> {
             dedupe: IndexSet::default(),
             result: orisu_allocator::Vec::with_capacity_in(capacity, b.alloc),
             parse_cache: FxHashMap::default(),
+            levels: Vec::new(),
             fragments,
         }
     }
@@ -1018,8 +1021,8 @@ impl<'a, 'f> Nester<'a, 'f> {
     /// Appends nodes nested on their own, joining the first of each level with the last node at that level like `emit` does.
     fn merge(&mut self, nodes: &[Node<'a>], dedupe: &[Path]) {
         let alloc = self.b.alloc;
+        self.levels.clear();
         let mut path = Path::new();
-        let mut levels: Vec<(usize, bool)> = Vec::new();
         let mut nodes = nodes;
         while let Some((first, rest)) = nodes.split_first() {
             let Some(target) = children_at_mut(&mut self.result, &path) else {
@@ -1031,7 +1034,7 @@ impl<'a, 'f> Nester<'a, 'f> {
                     if ln == name && lp == params && !children.is_empty() =>
                 {
                     target.extend(rest.iter().map(|n| n.clone_in(alloc)));
-                    levels.push((len - 1, true));
+                    self.levels.push((len - 1, true));
                     path.push(len - 1);
                     nodes = children;
                 }
@@ -1039,15 +1042,15 @@ impl<'a, 'f> Nester<'a, 'f> {
                     let before = existing.len();
                     existing.extend(children.iter().map(|n| n.clone_in(alloc)));
                     target.extend(rest.iter().map(|n| n.clone_in(alloc)));
-                    levels.push((len - 1, true));
-                    levels.push((before, false));
+                    self.levels.push((len - 1, true));
+                    self.levels.push((before, false));
                     path.push(len - 1);
                     self.dedupe.insert(path);
                     break;
                 }
                 _ => {
                     target.extend(nodes.iter().map(|n| n.clone_in(alloc)));
-                    levels.push((len, false));
+                    self.levels.push((len, false));
                     break;
                 }
             }
@@ -1056,7 +1059,7 @@ impl<'a, 'f> Nester<'a, 'f> {
             let mut on_chain = true;
             let mut rpath = Path::with_capacity(fpath.len());
             for (depth, &i) in fpath.iter().enumerate() {
-                match levels.get(depth) {
+                match self.levels.get(depth) {
                     Some(&(base, merged)) if on_chain => {
                         rpath.push(base + i);
                         on_chain = merged && i == 0;

@@ -15,12 +15,12 @@ are more stable than wall time. Memory is the process's peak RSS, Node included.
 
 | Scenario               | Instructions, Tailwind |  orisu |       | Time, Tailwind |   orisu |       | Memory, Tailwind |    orisu |      |
 | ---------------------- | ---------------------: | -----: | ----: | -------------: | ------: | ----: | ---------------: | -------: | ---: |
-| compile                |                 267.3M |  26.5M | 10.1× |         9.0 ms |  1.6 ms |  5.6× |         105.0 MB |  72.4 MB | 1.5× |
+| compile                |                 288.4M |  23.3M | 12.4× |         9.2 ms |  1.4 ms |  6.6× |         108.6 MB |  72.3 MB | 1.5× |
 | scan                   |                  4.76G |  3.27G |  1.5× |       145.1 ms | 70.2 ms |  2.1× |         146.3 MB | 106.9 MB | 1.4× |
 | scan, cached           |                        | 348.8M |       |                | 16.4 ms |       |                  | 155.1 MB |      |
-| build                  |                  1.80G | 169.9M | 10.6× |        67.5 ms | 12.6 ms |  5.4× |         239.3 MB | 163.3 MB | 1.5× |
-| cold start             |                  7.17G |  3.48G |  2.1× |       225.9 ms | 86.0 ms |  2.6× |         231.6 MB | 146.8 MB | 1.6× |
-| HMR                    |                 343.4M |  14.2M | 24.2× |        17.7 ms |  797 µs | 22.2× |         313.9 MB | 110.8 MB | 2.8× |
+| build                  |                  1.79G | 139.8M | 12.8× |        67.5 ms |  9.6 ms |  7.0× |         241.3 MB | 146.1 MB | 1.7× |
+| cold start             |                  7.20G |  3.22G |  2.2× |       229.0 ms | 81.6 ms |  2.8× |         235.8 MB | 140.7 MB | 1.7× |
+| HMR                    |                 347.2M |   8.6M | 40.3× |        17.8 ms | 555 µs  | 32.0× |         326.7 MB | 107.7 MB | 3.0× |
 | HMR, no new class      |                   4.9M | 295.9k | 16.6× |       141.6 µs | 12.7 µs | 11.1× |         172.4 MB |  97.4 MB | 1.8× |
 | canonicalize, cold     |                 24.01G |  1.20G | 20.0× |      1087.3 ms | 27.3 ms | 39.8× |         885.0 MB | 129.2 MB | 6.8× |
 | canonicalize, warm     |                  81.5M |   1.2M | 67.9× |         3.6 ms | 66.4 µs | 54.2× |         465.4 MB |  97.2 MB | 4.8× |
