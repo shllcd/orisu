@@ -79,7 +79,30 @@ pub struct Fragment<'a> {
     at_roots: Nodes<'a>,
 }
 
-struct State<'a, 't, 'th> {
+/// The custom properties each value references, kept by a caller that renders one stylesheet more than once.
+pub struct UsedVarCache<'c> {
+    alloc: &'c Allocator,
+    values: FxHashMap<&'c str, &'c [&'c str]>,
+}
+
+impl<'c> UsedVarCache<'c> {
+    pub fn new(alloc: &'c Allocator) -> Self {
+        Self { alloc, values: FxHashMap::default() }
+    }
+
+    /// The variables `value` references, decomposed once per value.
+    fn of(&mut self, value: &str) -> &'c [&'c str] {
+        if let Some(&vars) = self.values.get(value) {
+            return vars;
+        }
+        let key = self.alloc.str(value);
+        let vars = self.alloc.alloc_slice_copy(&extract_used_variables(key, self.alloc));
+        self.values.insert(key, vars);
+        vars
+    }
+}
+
+struct State<'a, 'c: 'a, 't, 'th> {
     b: Builder<'a>,
     theme: &'t Theme<'th>,
     used: &'t mut UsedVars,
@@ -94,7 +117,7 @@ struct State<'a, 't, 'th> {
     fallbacks_universal: Nodes<'a>,
     deps: FxHashMap<&'a str, IndexSet<&'a str, FxBuildHasher>>,
     /// The variables each value references, which many utilities repeat verbatim.
-    used_vars: FxHashMap<&'a str, smallvec::SmallVec<[&'a str; 4]>>,
+    used_vars: &'t mut UsedVarCache<'c>,
     /// Where the node being transformed goes, as indices from the root.
     path: Path,
     defer_at_roots: bool,
@@ -125,7 +148,7 @@ fn keyframe_names(value: &str) -> impl Iterator<Item = &str> {
     value.split(|c: char| c.is_whitespace() || c == ',')
 }
 
-impl<'a, 'th: 'a> State<'a, '_, 'th> {
+impl<'a, 'c: 'a, 'th: 'a> State<'a, 'c, '_, 'th> {
     fn transform(&mut self, node: &Node<'a>, parent: &mut Nodes<'a>, root: Root, ctx: OCtx, depth: usize) {
         match node {
             &Node::Decl { property, value, important } => {
@@ -145,8 +168,8 @@ impl<'a, 'th: 'a> State<'a, '_, 'th> {
                         }
                     } else {
                         let theme = self.theme;
-                        let vars = self.used_vars.entry(value).or_insert_with(|| extract_used_variables(value, self.b.alloc));
-                        for &variable in vars.iter() {
+                        let vars = self.used_vars.of(value);
+                        for &variable in vars {
                             theme.mark_used_variable(variable, self.used);
                         }
                     }
@@ -349,16 +372,17 @@ pub fn optimize_ast<'a, 'th: 'a>(
     polyfill_flags: u8,
     alloc: &'a Allocator,
 ) -> Nodes<'a> {
-    optimize_spliced(ast, None, theme, used, polyfill_flags, alloc)
+    optimize_spliced(ast, None, theme, used, polyfill_flags, alloc, &mut UsedVarCache::new(alloc))
 }
 
-pub fn optimize_spliced<'a, 'th: 'a>(
+pub fn optimize_spliced<'a, 'c: 'a, 'th: 'a>(
     ast: &[Node<'a>],
     splice: Option<Splice<'_, 'a>>,
     theme: &Theme<'th>,
     used: &mut UsedVars,
     polyfill_flags: u8,
     alloc: &'a Allocator,
+    used_vars: &mut UsedVarCache<'c>,
 ) -> Nodes<'a> {
     let b = Builder::new(alloc);
     let mut st = State {
@@ -375,7 +399,7 @@ pub fn optimize_spliced<'a, 'th: 'a>(
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        used_vars: FxHashMap::default(),
+        used_vars,
         path: Path::new(),
         defer_at_roots: false,
         fragments: &[],
@@ -536,6 +560,7 @@ pub fn fragments<'a, 'th: 'a, 'n>(
     used: &mut UsedVars,
     polyfill_flags: u8,
     alloc: &'a Allocator,
+    used_vars: &mut UsedVarCache<'a>,
 ) -> Vec<Option<Fragment<'a>>>
 where
     'a: 'n,
@@ -555,7 +580,7 @@ where
         fallbacks_root: b.vec(),
         fallbacks_universal: b.vec(),
         deps: FxHashMap::default(),
-        used_vars: FxHashMap::default(),
+        used_vars,
         path: Path::new(),
         defer_at_roots: true,
         fragments: &[],

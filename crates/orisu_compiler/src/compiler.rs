@@ -11,7 +11,7 @@ use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, wal
 use orisu_candidate::CandidateKind;
 use orisu_candidate::attributify::Attributify;
 use orisu_diagnostics::{Code, Report, Span};
-use orisu_optimizer::{Splice, SpliceContext, SpliceNodes, fragments, optimize_spliced, polyfills, splice_context};
+use orisu_optimizer::{Splice, SpliceContext, SpliceNodes, UsedVarCache, fragments, optimize_spliced, polyfills, splice_context};
 use orisu_parser::css as css_parser;
 use orisu_parser::escape::{escape, unescape};
 use orisu_parser::segment::segment;
@@ -90,6 +90,8 @@ pub struct Compiler<'a> {
     polyfills: u8,
     valid_candidates: IndexSet<&'a str, FxBuildHasher>,
     used_variables: UsedVars,
+    /// The custom properties each value of the stylesheet references, kept so a render does not decompose them again.
+    used_var_cache: UsedVarCache<'a>,
     default_did_change: bool,
     /// How many of `valid_candidates` were compiled into `utility_entries`.
     compiled_candidates: usize,
@@ -157,6 +159,7 @@ pub fn compile<'a>(css: &'a str, alloc: &'a Allocator, mut options: Options<'_, 
         polyfills: options.polyfills,
         valid_candidates,
         used_variables: UsedVars::default(),
+        used_var_cache: UsedVarCache::new(alloc),
         default_did_change,
         compiled_candidates: 0,
         css: None,
@@ -224,7 +227,15 @@ impl<'a> Compiler<'a> {
             let pending: std::vec::Vec<usize> =
                 (0..self.utility_entries.len()).filter(|&i| self.utility_entries[i].fragment.is_none()).collect();
             let nodes = pending.iter().map(|&i| self.utility_entries[i].node_ref(self.alloc));
-            let built = fragments(nodes, cx, &self.design_system.theme, &mut self.used_variables, self.polyfills, self.alloc);
+            let built = fragments(
+                nodes,
+                cx,
+                &self.design_system.theme,
+                &mut self.used_variables,
+                self.polyfills,
+                self.alloc,
+                &mut self.used_var_cache,
+            );
             for (i, fragment) in pending.into_iter().zip(built) {
                 self.utility_entries[i].fragment = fragment;
             }
@@ -260,7 +271,15 @@ impl<'a> Compiler<'a> {
                 None => SpliceNodes::Nodes(&utilities),
             };
             let splice = self.utilities_path.as_deref().and_then(|path| node_at(&self.ast, path)).map(|at| Splice { at, nodes });
-            let ast = optimize_spliced(&self.ast, splice, &self.design_system.theme, &mut self.used_variables, self.polyfills, scratch);
+            let ast = optimize_spliced(
+                &self.ast,
+                splice,
+                &self.design_system.theme,
+                &mut self.used_variables,
+                self.polyfills,
+                scratch,
+                &mut self.used_var_cache,
+            );
             if css.capacity() == 0 {
                 css = String::with_capacity(ast.len() * 96);
             }
