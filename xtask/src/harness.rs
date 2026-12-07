@@ -19,7 +19,8 @@ const DEPENDENCIES: &str = r#"{
     "streamdown": "2.7.0",
     "tailwind-merge": "3.7.0",
     "tailwindcss": "4.3.5",
-    "tw-animate-css": "1.4.0"
+    "tw-animate-css": "1.4.0",
+    "unocss": "66.14.0"
   }
 }
 "#;

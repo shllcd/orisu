@@ -1,8 +1,9 @@
 # Benchmarks
 
-orisu vs Tailwind 4.3.5 on the [shadcn/ui](https://github.com/shadcn-ui/ui) docs at a pinned commit: 4893 files,
-18861 candidates, 512 KB of CSS. Before measuring, the bench checks that both find the same candidates and produce
-byte-identical CSS. Apple M3, Node 26.
+orisu vs Tailwind 4.3.5 and UnoCSS 66.14.0 with its Tailwind 4 preset on the [shadcn/ui](https://github.com/shadcn-ui/ui)
+docs at a pinned commit: 4893 files, 18861 candidates, 512 KB of CSS. Before measuring, the bench checks that Tailwind and orisu
+find the same candidates and produce byte-identical CSS; UnoCSS has its own extractors and output format, so it only shares the
+project. Apple M3, Node 26.
 
 ```sh
 cargo xtask bench-tailwind [scenario...]
@@ -12,19 +13,28 @@ Time is per iteration, the minimum over 5 runs. Memory is the process's peak RSS
 
 ## Compiler
 
-| Scenario           | Time, Tailwind |   orisu |       | Memory, Tailwind |    orisu |      |
-| ------------------ | -------------: | ------: | ----: | ---------------: | -------: | ---: |
-| compile            |         9.1 ms |  1.4 ms |  6.7× |         108.0 MB |  72.2 MB | 1.5× |
-| scan               |       145.1 ms | 70.2 ms |  2.1× |         146.3 MB | 106.9 MB | 1.4× |
-| scan, cached       |                | 16.4 ms |       |                  | 155.1 MB |      |
-| build              |        67.1 ms |  9.7 ms |  6.9× |         241.0 MB | 145.9 MB | 1.7× |
-| cold start         |       229.0 ms | 81.6 ms |  2.8× |         235.8 MB | 140.7 MB | 1.7× |
-| HMR                |        17.6 ms | 534 µs  | 32.9× |         313.4 MB | 105.9 MB | 3.0× |
-| HMR, no new class  |       141.6 µs | 12.7 µs | 11.1× |         172.4 MB |  97.4 MB | 1.8× |
-| canonicalize, cold |      1087.3 ms | 27.3 ms | 39.8× |         885.0 MB | 129.2 MB | 6.8× |
-| canonicalize, warm |         3.6 ms | 66.4 µs | 54.2× |         465.4 MB |  97.2 MB | 4.8× |
+| Scenario           | Time, Tailwind |    orisu |    UnoCSS | ×Tailwind | ×UnoCSS | Memory, Tailwind |     orisu |   UnoCSS | ×Tailwind | ×UnoCSS |
+| ------------------ | -------------: | -------: | --------: | --------: | ------: | ---------------: | --------: | -------: | --------: | ------: |
+| compile            |         8.7 ms |   1.3 ms |   459.5 µs |      6.5× |    0.3× |         109.8 MB |   75.1 MB |  86.3 MB |      1.5× |    1.1× |
+| scan               |       150.8 ms |  74.7 ms | 1043.0 ms |      2.0× |   14.0× |         155.3 MB |  115.0 MB | 249.2 MB |      1.4× |    2.2× |
+| scan, cached       |                |  16.7 ms |           |           |         |                  |  165.7 MB |          |           |         |
+| build              |        68.2 ms |   9.7 ms |   58.6 ms |      7.1× |    6.1× |         239.1 MB |  148.3 MB | 188.6 MB |      1.6× |    1.3× |
+| cold start         |       235.5 ms |  84.6 ms | 1217.6 ms |      2.8× |   14.4× |         233.7 MB |  142.1 MB | 263.6 MB |      1.6× |    1.9× |
+| HMR                |        17.8 ms | 519.7 µs |           |     34.2× |         |         294.0 MB |  108.3 MB |          |      2.7× |         |
+| HMR, no new class  |       150.1 µs |  11.2 µs |           |     13.4× |         |         173.2 MB |   96.4 MB |          |      1.8× |         |
+| canonicalize, cold |      1057.6 ms |  30.8 ms |           |     34.3× |         |         849.0 MB |  133.5 MB |          |      6.4× |         |
+| canonicalize, warm |         3.7 ms |  66.8 µs |           |     54.8× |         |         471.3 MB |  105.0 MB |          |      4.5× |         |
 
-Tailwind has no scan cache, so `scan, cached` has no counterpart.
+Tailwind has no scan cache, so `scan, cached` has no counterpart. UnoCSS has no scan cache, per-change rebuild or
+canonicalization, so it has no row for `scan, cached`, `HMR` and `canonicalize`.
+
+The engines do not do the same work in every row. `compile` parses the project's stylesheet for Tailwind and orisu and only
+resolves the theme it is handed for UnoCSS. `scan` is each engine's own extraction: UnoCSS' extractors find 134531 tokens where
+orisu's scan finds 18861 candidates. `build` renders the same 18861 candidates in all three and is the row to compare. The CSS
+is not: UnoCSS' preset renders rules for 3401 of them, 305 KB, while orisu's 512 KB also hold the project's theme, its
+`@custom-variant` rules and the imported `tw-animate-css`, none of which UnoCSS reads. The bench hands UnoCSS the project's
+theme, the `@theme` declarations of `globals.css` and the `theme(spacing.…)` references of arbitrary values translated into a
+JavaScript theme, so the same classes resolve.
 
 ## Language server
 

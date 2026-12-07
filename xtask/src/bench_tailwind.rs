@@ -7,17 +7,18 @@ use crate::harness::{bytes, count, duration, install, per_iteration, root, shadc
 
 const USAGE: &str = "usage: cargo xtask bench-tailwind [--entry <app.css> --root <dir>] [--runs N] [scenario...]";
 
-/// Scenario, iterations per measured run, and whether Tailwind has a counterpart.
-const SCENARIOS: &[(&str, u64, bool)] = &[
-    ("compile", 5, true),
-    ("scan", 5, true),
-    ("scan-cached", 5, false),
-    ("build", 5, true),
-    ("cold-start", 3, true),
-    ("hmr", 50, true),
-    ("hmr-no-new-class", 200, true),
-    ("canonicalize-cold", 3, true),
-    ("canonicalize-warm", 50, true),
+/// Scenario and the iterations of it a measured run repeats, per engine. UnoCSS has no scan cache, per-change rebuild or
+/// canonicalization, so those scenarios have no row for it, and its extractors are slow enough to run fewer times.
+const SCENARIOS: &[(&str, &[(&str, u64)])] = &[
+    ("compile", &[("tailwind", 5), ("orisu", 5), ("unocss", 20)]),
+    ("scan", &[("tailwind", 5), ("orisu", 5), ("unocss", 2)]),
+    ("scan-cached", &[("orisu", 5)]),
+    ("build", &[("tailwind", 5), ("orisu", 5), ("unocss", 5)]),
+    ("cold-start", &[("tailwind", 3), ("orisu", 3), ("unocss", 2)]),
+    ("hmr", &[("tailwind", 50), ("orisu", 50)]),
+    ("hmr-no-new-class", &[("tailwind", 200), ("orisu", 200)]),
+    ("canonicalize-cold", &[("tailwind", 3), ("orisu", 3)]),
+    ("canonicalize-warm", &[("tailwind", 50), ("orisu", 50)]),
 ];
 
 /// `cn` scenarios and iterations per measured run, compared across `CN_ENGINES`.
@@ -26,6 +27,7 @@ const CN_SCENARIOS: &[(&str, u64)] = &[("cn", 20000), ("cn-once", 1)];
 /// Engine id in `bench-tailwind.mjs` and its column title.
 const CN_ENGINES: &[(&str, &str)] = &[("tailwind", "clsx+tw-merge"), ("cn", "cn"), ("orisu", "orisu/cn")];
 
+#[derive(Clone, Copy)]
 struct Sample {
     instructions: f64,
     ms: f64,
@@ -33,8 +35,10 @@ struct Sample {
     heap: i64,
 }
 
-/// Compares orisu with Tailwind 4.3.5 on a real project, shadcn/ui docs at a pinned commit by default. Requires both to produce
-/// the same candidates and CSS, then prints instructions per iteration as `min(setup + K iterations) - min(setup)` over `--runs`.
+/// Compares orisu with Tailwind 4.3.5, UnoCSS 66.14.0 on its Tailwind 4 preset, and the `cn` implementations on a real project,
+/// shadcn/ui docs at a pinned commit by default. Tailwind and orisu must produce the same candidates and CSS; UnoCSS has its own
+/// extractors and output format, so it is only timed on the same project. Prints instructions and wall milliseconds per
+/// iteration as `min(setup + K iterations) - min(setup)` over `--runs`, and peak RSS per process.
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut entry = None;
     let mut project = None;
@@ -46,7 +50,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--entry" => entry = Some(canonical(iter.next().ok_or(USAGE)?)?),
             "--root" => project = Some(canonical(iter.next().ok_or(USAGE)?)?),
             "--runs" => runs = iter.next().and_then(|n| n.parse().ok()).filter(|&n| n > 0).ok_or(USAGE)?,
-            name if SCENARIOS.iter().any(|(scenario, ..)| *scenario == name)
+            name if SCENARIOS.iter().any(|(scenario, _)| *scenario == name)
                 || CN_SCENARIOS.iter().any(|(scenario, _)| *scenario == name) =>
             {
                 only.push(name.to_owned())
@@ -78,32 +82,35 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let config = serde_json::json!({ "entry": path(&entry), "root": path(&project), "modules": path(&modules), "orisu": path(&dist) });
     fs::write(work.join("config.json"), config.to_string()).map_err(|e| e.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench-tailwind.mjs");
-    let status = Command::new("node").arg(&script).arg(&work).arg("prepare").status().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err("bench-tailwind.mjs prepare failed".to_owned());
+    let output = Command::new("node").arg(&script).arg(&work).arg("prepare").output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!("bench-tailwind.mjs prepare failed:\n{}", String::from_utf8_lossy(&output.stderr)));
     }
+    print!("{}", String::from_utf8_lossy(&output.stdout));
 
     let selected = |scenario: &str| only.is_empty() || only.iter().any(|name| name == scenario);
-    println!(
-        "{:<20}{:>7}{:>11}{:>11}{:>8}{:>13}{:>13}{:>8}{:>11}{:>11}{:>8}",
-        "scenario", "K", "tailwind", "orisu", "ratio", "tailwind", "orisu", "ratio", "tailwind", "orisu", "ratio"
-    );
-    for &(scenario, k, tailwind) in SCENARIOS.iter().filter(|(scenario, ..)| selected(scenario)) {
-        let orisu = measure(&script, &work, "orisu", scenario, k, runs)?;
-        let tailwind = if tailwind { Some(measure(&script, &work, "tailwind", scenario, k, runs)?) } else { None };
-        let tailwind = tailwind.as_ref();
-        println!(
-            "{scenario:<20}{k:>7}{:>11}{:>11}{:>8}{:>13}{:>13}{:>8}{:>11}{:>11}{:>8}",
-            tailwind.map(|t| si(t.instructions)).unwrap_or_default(),
-            si(orisu.instructions),
-            tailwind.map(|t| format!("{:.1}×", t.instructions / orisu.instructions)).unwrap_or_default(),
-            tailwind.map(|t| duration(t.ms)).unwrap_or_default(),
-            duration(orisu.ms),
-            tailwind.map(|t| format!("{:.1}×", t.ms / orisu.ms)).unwrap_or_default(),
-            tailwind.map(|t| bytes(t.rss as f64)).unwrap_or_default(),
-            bytes(orisu.rss as f64),
-            tailwind.map(|t| format!("{:.1}×", t.rss as f64 / orisu.rss as f64)).unwrap_or_default(),
-        );
+    println!("{:<20}{:<9}{:>5}{:>15}{:>12}{:>13}{:>9}{:>9}", "scenario", "engine", "K", "instructions", "time", "rss", "time×", "rss×");
+    for &(scenario, engines) in SCENARIOS.iter().filter(|(scenario, _)| selected(scenario)) {
+        let mut samples = Vec::new();
+        for &(engine, k) in engines {
+            samples.push((engine, k, measure(&script, &work, engine, scenario, k, runs)?));
+        }
+        let orisu = samples
+            .iter()
+            .find(|(engine, ..)| *engine == "orisu")
+            .map(|&(_, _, sample)| sample)
+            .ok_or_else(|| format!("{scenario} has no orisu row"))?;
+        for (engine, k, sample) in samples {
+            let ratio = |value: f64, base: f64| if engine == "orisu" { String::new() } else { format!("{:.1}×", value / base) };
+            println!(
+                "{scenario:<20}{engine:<9}{k:>5}{:>15}{:>12}{:>13}{:>9}{:>9}",
+                si(sample.instructions),
+                duration(sample.ms),
+                bytes(sample.rss as f64),
+                ratio(sample.ms, orisu.ms),
+                ratio(sample.rss as f64, orisu.rss as f64),
+            );
+        }
     }
 
     let cn: Vec<_> = CN_SCENARIOS.iter().filter(|(scenario, _)| selected(scenario)).collect();
