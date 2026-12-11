@@ -2,7 +2,7 @@
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
 use indexmap::IndexSet;
-use orisu_allocator::{AllocExt, Allocator, ArenaString};
+use orisu_allocator::{AllocExt, Allocator, ArenaString, CloneIn};
 use orisu_ast::{Builder, Ctx, Node, Nodes, Source, children_at_mut, node_at};
 use orisu_parser::segment::segment;
 use orisu_parser::selector::{self as sp, SNode};

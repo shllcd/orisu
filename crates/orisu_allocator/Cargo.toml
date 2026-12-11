@@ -8,3 +8,5 @@ publish.workspace = true
 
 [dependencies]
 bumpalo.workspace = true
+hashbrown = { version = "0.17", default-features = false, features = ["allocator-api2", "equivalent"] }
+rustc-hash.workspace = true

@@ -102,44 +102,9 @@ impl<'a> Builder<'a> {
 }
 
 impl<'a> Node<'a> {
-    pub fn children(&self) -> Option<&Nodes<'a>> {
-        match self {
-            Node::Rule { nodes, .. } | Node::AtRule { nodes, .. } | Node::Context { nodes, .. } | Node::AtRoot(nodes) => Some(nodes),
-            _ => None,
-        }
-    }
-
-    pub fn children_mut(&mut self) -> Option<&mut Nodes<'a>> {
-        match self {
-            Node::Rule { nodes, .. } | Node::AtRule { nodes, .. } | Node::Context { nodes, .. } | Node::AtRoot(nodes) => Some(nodes),
-            _ => None,
-        }
-    }
-
     pub fn is_at_rule(&self, at: &str) -> bool {
         matches!(self, Node::AtRule { name, .. } if *name == at)
     }
-
-    /// Deep-copies the tree into `alloc`, which may be shorter-lived than the one holding it.
-    pub fn clone_in<'s>(&self, alloc: &'s Allocator) -> Node<'s>
-    where
-        'a: 's,
-    {
-        match self {
-            Node::Rule { selector, nodes } => Node::Rule { selector, nodes: clone_in(nodes, alloc) },
-            Node::AtRule { name, params, nodes } => Node::AtRule { name, params, nodes: clone_in(nodes, alloc) },
-            Node::Decl { property, value, important } => Node::Decl { property, value: *value, important: *important },
-            Node::Comment(text) => Node::Comment(text),
-            Node::Context { ctx, nodes } => Node::Context { ctx: *ctx, nodes: clone_in(nodes, alloc) },
-            Node::AtRoot(nodes) => Node::AtRoot(clone_in(nodes, alloc)),
-        }
-    }
-}
-
-pub fn clone_in<'a: 's, 's>(nodes: &[Node<'a>], alloc: &'s Allocator) -> Nodes<'s> {
-    let mut out = Vec::with_capacity_in(nodes.len(), alloc);
-    out.extend(nodes.iter().map(|node| node.clone_in(alloc)));
-    out
 }
 
 /// The node at `path`, a list of child indices starting in `nodes`; `None` for an empty path.
@@ -167,26 +132,6 @@ pub fn children_at_mut<'n, 'a>(nodes: &'n mut Nodes<'a>, path: &[usize]) -> Opti
     match path {
         [] => Some(nodes),
         _ => node_at_mut(nodes, path)?.children_mut(),
-    }
-}
-
-pub fn walk<'a>(ast: &[Node<'a>], f: &mut impl FnMut(&Node<'a>) -> bool) {
-    for node in ast {
-        if f(node)
-            && let Some(children) = node.children()
-        {
-            walk(children, f);
-        }
-    }
-}
-
-pub fn walk_mut<'a>(ast: &mut [Node<'a>], f: &mut impl FnMut(&mut Node<'a>) -> bool) {
-    for node in ast {
-        if f(node)
-            && let Some(children) = node.children_mut()
-        {
-            walk_mut(children, f);
-        }
     }
 }
 

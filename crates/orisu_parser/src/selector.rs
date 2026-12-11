@@ -18,19 +18,6 @@ pub enum SNode<'a> {
 }
 
 impl<'a> SNode<'a> {
-    pub fn clone_in(&self, alloc: &'a Allocator) -> Self {
-        let copy = |nodes: &Vec<'a, SNode<'a>>| Vec::from_iter_in(nodes.iter().map(|n| n.clone_in(alloc)), alloc);
-        match self {
-            Self::List(n) => Self::List(copy(n)),
-            Self::Combinator(v) => Self::Combinator(v),
-            Self::Complex(n) => Self::Complex(copy(n)),
-            Self::Compound(n) => Self::Compound(copy(n)),
-            Self::Selector(v) => Self::Selector(v),
-            Self::Function(name, n) => Self::Function(name, copy(n)),
-            Self::Value(v) => Self::Value(v),
-        }
-    }
-
     fn first_byte(&self) -> Option<u8> {
         match self {
             Self::Selector(v) => v.as_bytes().first().copied(),
@@ -52,21 +39,9 @@ impl<'a> SNode<'a> {
     pub fn is_pseudo(&self) -> bool {
         self.first_byte() == Some(b':')
     }
-
-    pub fn children(&self) -> Option<&Vec<'a, SNode<'a>>> {
-        match self {
-            Self::List(n) | Self::Complex(n) | Self::Compound(n) | Self::Function(_, n) => Some(n),
-            _ => None,
-        }
-    }
-
-    pub fn children_mut(&mut self) -> Option<&mut Vec<'a, SNode<'a>>> {
-        match self {
-            Self::List(n) | Self::Complex(n) | Self::Compound(n) | Self::Function(_, n) => Some(n),
-            _ => None,
-        }
-    }
 }
+
+pub use crate::selector_generated::{walk, walk_mut};
 
 /// Includes the CSS 1 and 2 pseudo-elements browsers still accept with a single colon.
 pub fn is_pseudo_element(value: &str) -> bool {
@@ -317,22 +292,4 @@ pub fn parse_in<'a>(input: &'a str, alloc: &'a Allocator) -> Vec<'a, SNode<'a>> 
         close_frame!(parent);
     }
     frame.finish(alloc)
-}
-
-pub fn walk_mut<'a>(ast: &mut [SNode<'a>], f: &mut impl FnMut(&mut SNode<'a>)) {
-    for node in ast {
-        f(node);
-        if let Some(children) = node.children_mut() {
-            walk_mut(children, f);
-        }
-    }
-}
-
-pub fn walk<'a>(ast: &[SNode<'a>], f: &mut impl FnMut(&SNode<'a>)) {
-    for node in ast {
-        f(node);
-        if let Some(children) = node.children() {
-            walk(children, f);
-        }
-    }
 }

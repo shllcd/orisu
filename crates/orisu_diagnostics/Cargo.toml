@@ -7,4 +7,5 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+orisu_ast.workspace = true
 serde.workspace = true

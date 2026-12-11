@@ -19,15 +19,9 @@ impl<'a> ValueNode<'a> {
             Self::Word(v) | Self::Function(v, _) | Self::Separator(v) => v,
         }
     }
-
-    pub fn clone_in(&self, alloc: &'a Allocator) -> Self {
-        match self {
-            Self::Word(v) => Self::Word(v),
-            Self::Function(name, nodes) => Self::Function(name, Vec::from_iter_in(nodes.iter().map(|n| n.clone_in(alloc)), alloc)),
-            Self::Separator(v) => Self::Separator(v),
-        }
-    }
 }
+
+pub use crate::value_generated::{walk, walk_mut};
 
 pub fn to_css<'a>(ast: &[ValueNode<'_>], alloc: &'a Allocator) -> &'a str {
     let mut out = ArenaString::new_in(alloc);

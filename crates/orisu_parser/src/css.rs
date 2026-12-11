@@ -118,8 +118,9 @@ pub fn parse<'a>(input: &'a str, alloc: &'a Allocator) -> Result<Nodes<'a>, CssS
     };
     let bytes = input.as_bytes();
     let len = bytes.len();
-    let mut ast: Nodes<'a> = Vec::new_in(alloc);
-    let mut license: Nodes<'a> = Vec::new_in(alloc);
+    let capacity = if len >= 2 * 1024 * 1024 { len / 256 } else { 0 };
+    let mut ast: Nodes<'a> = Vec::with_capacity_in(capacity, alloc);
+    let mut license: Nodes<'a> = Vec::with_capacity_in(capacity, alloc);
     let mut stack: std::vec::Vec<Open<'a>> = std::vec::Vec::new();
     let mut children: std::vec::Vec<Node<'a>> = std::vec::Vec::new();
     let mut closing: SmallVec<[u8; 32]> = SmallVec::new();
@@ -372,7 +373,7 @@ fn comment_end(bytes: &[u8], from: usize) -> Option<usize> {
 fn parse_string(input: &str, start: usize, quote: u8) -> Result<usize, CssSyntaxError> {
     let bytes = input.as_bytes();
     let mut from = start + 1;
-    while let Some(offset) = memchr::memchr3(quote, b'\\', b'\n', &bytes[from.min(bytes.len())..]) {
+    while let Some(offset) = orisu_ast::bytes::memchr4(quote, b'\\', b'\n', quote, &bytes[from.min(bytes.len())..]) {
         let at = from + offset;
         match bytes[at] {
             b'\\' => from = at + 2,

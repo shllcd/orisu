@@ -3,7 +3,7 @@
 
 use super::{Compile, CssUtilityId, Cx, DEFAULT_SPACING_SUGGESTIONS, Suggest, Utilities, Utility, UtilityKind};
 use indexmap::IndexSet;
-use orisu_allocator::{AllocExt, Allocator, Vec};
+use orisu_allocator::{AllocExt, Allocator, CloneIn, Vec};
 use orisu_ast::{Node, Nodes, clone_in};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
 use orisu_parser::escape::unescape;

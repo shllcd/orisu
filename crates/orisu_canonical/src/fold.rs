@@ -1,7 +1,7 @@
 // Portions ported from Tailwind CSS (https://github.com/tailwindlabs/tailwindcss),
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
-use orisu_allocator::{AllocExt, Allocator, Vec};
+use orisu_allocator::{AllocExt, Allocator, CloneIn, Vec};
 use orisu_parser::compare::dimension;
 use orisu_parser::infer::{format_js_number, is_length};
 use orisu_parser::segment::segment;

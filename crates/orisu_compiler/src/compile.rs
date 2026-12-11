@@ -3,7 +3,7 @@
 
 use crate::attributify::{resolve, retarget};
 use crate::design_system::{DesignSystem, Session};
-use orisu_allocator::{AllocExt, Allocator, ArenaString, Vec};
+use orisu_allocator::{AllocExt, Allocator, ArenaString, CloneIn, Vec};
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{Candidate, CandidateKind};
 use orisu_optimizer::Fragment;

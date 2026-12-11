@@ -9,6 +9,10 @@ The release workflow derives the version from them: `Breaking` or `Removed` bump
 
 ## [Unreleased]
 
+### Changed
+
+- Long stylesheets and source files are faster to parse, scan and navigate in the editor.
+
 ## [0.6.0] - 2026-12-02
 
 ### Changed

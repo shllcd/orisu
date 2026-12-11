@@ -7,5 +7,7 @@ pub mod infer;
 pub mod math;
 pub mod segment;
 pub mod selector;
+mod selector_generated;
 pub mod shadow;
 pub mod value;
+mod value_generated;

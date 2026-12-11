@@ -17,6 +17,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         (root.join("packages/orisu/src/codes.ts"), codes()),
         (root.join("packages/orisu/src/flags.ts"), flags()),
         (root.join("packages/orisu/src/merge-keys.ts"), merge_keys()),
+        (root.join("crates/orisu_ast/src/generated.rs"), node_generated()),
+        (root.join("crates/orisu_parser/src/selector_generated.rs"), snode_generated()),
+        (root.join("crates/orisu_parser/src/value_generated.rs"), value_generated()),
     ];
     let mut stale: Vec<&PathBuf> = Vec::new();
     for (path, content) in &outputs {
@@ -83,6 +86,232 @@ fn merge_keys() -> String {
         let _ = writeln!(out, "  {variant:?},");
     }
     out.push_str("]);\n");
+    out
+}
+
+#[derive(Clone, Copy)]
+enum FieldKind {
+    Str,
+    VecNodes,
+    Bool,
+    OptStr,
+    Ctx,
+}
+
+struct FieldSpec {
+    bind: &'static str,
+    kind: FieldKind,
+}
+
+struct VariantSpec {
+    name: &'static str,
+    tuple: bool,
+    fields: &'static [FieldSpec],
+}
+
+use FieldKind::{Bool, Ctx, OptStr, Str, VecNodes};
+
+const NODE_VARIANTS: &[VariantSpec] = &[
+    VariantSpec {
+        name: "Rule",
+        tuple: false,
+        fields: &[FieldSpec { bind: "selector", kind: Str }, FieldSpec { bind: "nodes", kind: VecNodes }],
+    },
+    VariantSpec {
+        name: "AtRule",
+        tuple: false,
+        fields: &[
+            FieldSpec { bind: "name", kind: Str },
+            FieldSpec { bind: "params", kind: Str },
+            FieldSpec { bind: "nodes", kind: VecNodes },
+        ],
+    },
+    VariantSpec {
+        name: "Decl",
+        tuple: false,
+        fields: &[
+            FieldSpec { bind: "property", kind: Str },
+            FieldSpec { bind: "value", kind: OptStr },
+            FieldSpec { bind: "important", kind: Bool },
+        ],
+    },
+    VariantSpec { name: "Comment", tuple: true, fields: &[FieldSpec { bind: "text", kind: Str }] },
+    VariantSpec {
+        name: "Context",
+        tuple: false,
+        fields: &[FieldSpec { bind: "ctx", kind: Ctx }, FieldSpec { bind: "nodes", kind: VecNodes }],
+    },
+    VariantSpec { name: "AtRoot", tuple: true, fields: &[FieldSpec { bind: "nodes", kind: VecNodes }] },
+];
+
+const SNODE_VARIANTS: &[VariantSpec] = &[
+    VariantSpec { name: "List", tuple: true, fields: &[FieldSpec { bind: "n", kind: VecNodes }] },
+    VariantSpec { name: "Combinator", tuple: true, fields: &[FieldSpec { bind: "v", kind: Str }] },
+    VariantSpec { name: "Complex", tuple: true, fields: &[FieldSpec { bind: "n", kind: VecNodes }] },
+    VariantSpec { name: "Compound", tuple: true, fields: &[FieldSpec { bind: "n", kind: VecNodes }] },
+    VariantSpec { name: "Selector", tuple: true, fields: &[FieldSpec { bind: "v", kind: Str }] },
+    VariantSpec {
+        name: "Function",
+        tuple: true,
+        fields: &[FieldSpec { bind: "name", kind: Str }, FieldSpec { bind: "n", kind: VecNodes }],
+    },
+    VariantSpec { name: "Value", tuple: true, fields: &[FieldSpec { bind: "v", kind: Str }] },
+];
+
+const VALUE_VARIANTS: &[VariantSpec] = &[
+    VariantSpec { name: "Word", tuple: true, fields: &[FieldSpec { bind: "v", kind: Str }] },
+    VariantSpec {
+        name: "Function",
+        tuple: true,
+        fields: &[FieldSpec { bind: "name", kind: Str }, FieldSpec { bind: "nodes", kind: VecNodes }],
+    },
+    VariantSpec { name: "Separator", tuple: true, fields: &[FieldSpec { bind: "v", kind: Str }] },
+];
+
+fn field_expr(field: &FieldSpec, free_clone: bool) -> String {
+    match field.kind {
+        FieldKind::Str => field.bind.to_owned(),
+        FieldKind::Bool | FieldKind::OptStr | FieldKind::Ctx => format!("*{}", field.bind),
+        FieldKind::VecNodes => {
+            if free_clone {
+                format!("clone_in({}, alloc)", field.bind)
+            } else {
+                format!("Vec::from_iter_in({}.iter().map(|item| item.clone_in(alloc)), alloc)", field.bind)
+            }
+        }
+    }
+}
+
+fn variant_pattern(variant: &VariantSpec, ty: &str) -> String {
+    let binds: Vec<&str> = variant.fields.iter().map(|f| f.bind).collect();
+    if variant.tuple {
+        format!("{ty}::{}({})", variant.name, binds.join(", "))
+    } else {
+        format!("{ty}::{} {{ {} }}", variant.name, binds.join(", "))
+    }
+}
+
+fn variant_construct(variant: &VariantSpec, ty: &str, free_clone: bool) -> String {
+    if variant.tuple {
+        let exprs: Vec<String> = variant.fields.iter().map(|f| field_expr(f, free_clone)).collect();
+        format!("{ty}::{}({})", variant.name, exprs.join(", "))
+    } else {
+        let parts: Vec<String> =
+            variant
+                .fields
+                .iter()
+                .map(|f| {
+                    if matches!(f.kind, FieldKind::Str) { f.bind.to_owned() } else { format!("{}: {}", f.bind, field_expr(f, free_clone)) }
+                })
+                .collect();
+        format!("{ty}::{} {{ {} }}", variant.name, parts.join(", "))
+    }
+}
+
+fn children_arms(variants: &[VariantSpec], ty: &str) -> (String, &'static str) {
+    let mut arms = Vec::new();
+    let mut bind = "";
+    for variant in variants {
+        let Some(field) = variant.fields.iter().find(|f| matches!(f.kind, FieldKind::VecNodes)) else {
+            continue;
+        };
+        bind = field.bind;
+        if variant.tuple {
+            let binds: Vec<&str> =
+                variant.fields.iter().map(|f| if matches!(f.kind, FieldKind::VecNodes) { f.bind } else { "_" }).collect();
+            arms.push(format!("{ty}::{}({})", variant.name, binds.join(", ")));
+        } else {
+            arms.push(format!("{ty}::{} {{ {}, .. }}", variant.name, field.bind));
+        }
+    }
+    (arms.join(" | "), bind)
+}
+
+fn clone_arms(variants: &[VariantSpec], ty: &str, free_clone: bool) -> String {
+    variants
+        .iter()
+        .map(|v| {
+            let pattern = variant_pattern(v, ty);
+            let construct = variant_construct(v, ty, free_clone);
+            let line = format!("            {pattern} => {construct},");
+            if line.len() > 140 {
+                format!("            {pattern} => {{\n                {construct}\n            }}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect()
+}
+
+fn children_impl(ty: &str, ret: &str, ret_mut: &str, variants: &[VariantSpec]) -> String {
+    let (arms, bind) = children_arms(variants, ty);
+    format!(
+        "impl<'a> {ty}<'a> {{\n    pub fn children(&self) -> Option<&{ret}> {{\n        match self {{\n            {arms} => Some({bind}),\n            _ => None,\n        }}\n    }}\n\n    pub fn children_mut(&mut self) -> Option<&mut {ret_mut}> {{\n        match self {{\n            {arms} => Some({bind}),\n            _ => None,\n        }}\n    }}\n}}\n"
+    )
+}
+
+fn clone_in_impl(ty: &str, variants: &[VariantSpec], free_clone: bool) -> String {
+    let arms = clone_arms(variants, ty, free_clone);
+    if ty == "Node" {
+        format!(
+            "impl<'a: 's, 's> CloneIn<'s> for Node<'a> {{\n    type Cloned = Node<'s>;\n\n    fn clone_in(&self, alloc: &'s Allocator) -> Node<'s> {{\n        match self {{\n{arms}        }}\n    }}\n}}\n"
+        )
+    } else {
+        format!(
+            "impl<'a> CloneIn<'a> for {ty}<'a> {{\n    type Cloned = Self;\n\n    fn clone_in(&self, alloc: &'a Allocator) -> Self {{\n        match self {{\n{arms}        }}\n    }}\n}}\n"
+        )
+    }
+}
+
+fn walk_fns(ty: &str, conditional: bool) -> String {
+    let mut out = String::new();
+    if conditional {
+        out.push_str(&format!(
+            "pub fn walk<'a>(ast: &[{ty}<'a>], f: &mut impl FnMut(&{ty}<'a>) -> bool) {{\n    for node in ast {{\n        if f(node)\n            && let Some(children) = node.children()\n        {{\n            walk(children, f);\n        }}\n    }}\n}}\n\npub fn walk_mut<'a>(ast: &mut [{ty}<'a>], f: &mut impl FnMut(&mut {ty}<'a>) -> bool) {{\n    for node in ast {{\n        if f(node)\n            && let Some(children) = node.children_mut()\n        {{\n            walk_mut(children, f);\n        }}\n    }}\n}}\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "pub fn walk_mut<'a>(ast: &mut [{ty}<'a>], f: &mut impl FnMut(&mut {ty}<'a>)) {{\n    for node in ast {{\n        f(node);\n        if let Some(children) = node.children_mut() {{\n            walk_mut(children, f);\n        }}\n    }}\n}}\n\npub fn walk<'a>(ast: &[{ty}<'a>], f: &mut impl FnMut(&{ty}<'a>)) {{\n    for node in ast {{\n        f(node);\n        if let Some(children) = node.children() {{\n            walk(children, f);\n        }}\n    }}\n}}\n"
+        ));
+    }
+    out
+}
+
+const GENERATED_HEADER: &str =
+    "//! Generated by `cargo xtask codegen` from the node schema in `xtask/src/codegen.rs`; do not edit by hand.\n\n";
+
+fn node_generated() -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    out.push_str("use crate::node::{Node, Nodes};\nuse orisu_allocator::{Allocator, CloneIn};\n\n");
+    out.push_str(&children_impl("Node", "Nodes<'a>", "Nodes<'a>", NODE_VARIANTS));
+    out.push('\n');
+    out.push_str(&clone_in_impl("Node", NODE_VARIANTS, true));
+    out.push_str(
+        "\npub fn clone_in<'a: 's, 's>(nodes: &[Node<'a>], alloc: &'s Allocator) -> Nodes<'s> {\n    let mut out = orisu_allocator::Vec::with_capacity_in(nodes.len(), alloc);\n    out.extend(nodes.iter().map(|node| node.clone_in(alloc)));\n    out\n}\n\n",
+    );
+    out.push_str(&walk_fns("Node", true));
+    out
+}
+
+fn snode_generated() -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    out.push_str("use crate::selector::SNode;\nuse orisu_allocator::{Allocator, CloneIn, Vec};\n\n");
+    out.push_str(&children_impl("SNode", "Vec<'a, SNode<'a>>", "Vec<'a, SNode<'a>>", SNODE_VARIANTS));
+    out.push('\n');
+    out.push_str(&clone_in_impl("SNode", SNODE_VARIANTS, false));
+    out.push('\n');
+    out.push_str(&walk_fns("SNode", false));
+    out
+}
+
+fn value_generated() -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    out.push_str("use crate::value::ValueNode;\nuse orisu_allocator::{Allocator, CloneIn, Vec};\n\n");
+    out.push_str(&children_impl("ValueNode", "Vec<'a, ValueNode<'a>>", "Vec<'a, ValueNode<'a>>", VALUE_VARIANTS));
+    out.push('\n');
+    out.push_str(&clone_in_impl("ValueNode", VALUE_VARIANTS, false));
+    out.push('\n');
+    out.push_str(&walk_fns("ValueNode", false));
     out
 }
 

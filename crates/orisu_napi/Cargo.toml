@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 orisu_allocator.workspace = true
+orisu_ast.workspace = true
 orisu_candidate.workspace = true
 orisu_canonical.workspace = true
 orisu_compat_tailwind.workspace = true

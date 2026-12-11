@@ -142,10 +142,19 @@ interface NativeCompiler extends Omit<Compiler, "build"> {
   buildChanged(candidates: string[]): string | null;
 }
 
+interface RawScanner extends Scanner {
+  scanFileBytes(source: Uint8Array, extension: string): string[];
+}
+
 interface Binding {
-  Scanner: new (options: { sources?: SourceEntry[]; attributify?: AttributifyOptions | null; cache?: string }) => Scanner;
+  Scanner: new (options: { sources?: SourceEntry[]; attributify?: AttributifyOptions | null; cache?: string }) => RawScanner;
   compile(
     css: string,
+    options?: NativeCompileOptions,
+    loadStylesheet?: (id: string, base: string) => LoadedStylesheet,
+  ): NativeCompiler;
+  compileBytes(
+    source: Uint8Array,
     options?: NativeCompileOptions,
     loadStylesheet?: (id: string, base: string) => LoadedStylesheet,
   ): NativeCompiler;
@@ -191,7 +200,36 @@ const cachingBuild = (compiler: NativeCompiler): Compiler => {
   return Object.assign(compiler, { build: (candidates: string[]): string => (css = compiler.buildChanged(candidates) ?? css) });
 };
 
-export const Scanner = binding.Scanner;
+const encoder = new TextEncoder();
+
+export const Scanner = Object.assign(
+  function (options: { sources?: SourceEntry[]; attributify?: AttributifyOptions | null; cache?: string }) {
+    const scanner = new binding.Scanner(options);
+    if (typeof scanner.scanFileBytes !== "function") return scanner;
+    const scanFiles = scanner.scanFiles.bind(scanner);
+    return Object.assign(scanner, {
+      scanFiles: (input: ChangedContent[]): string[] => {
+        const out = new Set<string>();
+        for (const item of input) {
+          if (item.file !== undefined || item.content === undefined || item.content.length <= 65536) {
+            for (const candidate of scanFiles([item])) out.add(candidate);
+          } else {
+            for (const candidate of scanner.scanFileBytes(encoder.encode(item.content), item.extension)) out.add(candidate);
+          }
+        }
+        return [...out];
+      },
+    });
+  },
+  { prototype: binding.Scanner.prototype },
+) as unknown as Binding["Scanner"];
+
+const compileBinding = (
+  css: string,
+  options?: NativeCompileOptions,
+  loadStylesheet?: (id: string, base: string) => LoadedStylesheet,
+): NativeCompiler =>
+  typeof binding.compileBytes === "function" ? binding.compileBytes(encoder.encode(css), options, loadStylesheet) : binding.compile(css, options, loadStylesheet);
 /** Lints `files` against the design system of `entry`; with `fix`, writes the fixes back. */
 export const check = binding.check;
 export const resolveCss = binding.resolveCss;
@@ -200,7 +238,7 @@ export const lsp = binding.lsp;
 /** Expands `hover:(a b)` variant groups inside the string literals of `code`; `null` when none were found. */
 export const expandVariantGroups = binding.expandVariantGroups;
 /** Compiles synchronously; `@import` needs {@link compileAsync}. */
-export const compile = (css: string, options?: NativeCompileOptions): Compiler => cachingBuild(binding.compile(css, options));
+export const compile = (css: string, options?: NativeCompileOptions): Compiler => cachingBuild(compileBinding(css, options));
 
 /**
  * Compiles with asynchronously loaded `@import`s: the binding asks for them synchronously,
@@ -223,7 +261,7 @@ export const compileAsync = async (
     let compiler: NativeCompiler | undefined;
     let failure: unknown;
     try {
-      compiler = binding.compile(css, options, loadSheet);
+      compiler = compileBinding(css, options, loadSheet);
     } catch (error) {
       failure = error;
     }

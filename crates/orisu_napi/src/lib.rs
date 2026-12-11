@@ -1,7 +1,7 @@
 // Portions ported from Tailwind CSS (https://github.com/tailwindlabs/tailwindcss),
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
-use napi::bindgen_prelude::{Either, FnArgs, Function, Null, Unknown};
+use napi::bindgen_prelude::{BufferSlice, Either, FnArgs, Function, Null, Unknown};
 use napi::{Env, Error, Result};
 use napi_derive::napi;
 use orisu_allocator::Allocator;
@@ -132,6 +132,12 @@ impl Scanner {
         self.scanner.scan_content(input.into_iter().map(Into::into).collect())
     }
 
+    #[napi(js_name = "scanFileBytes")]
+    pub fn scan_file_bytes(&mut self, content: BufferSlice<'_>, extension: String) -> Vec<String> {
+        let content = String::from_utf8_lossy(&content).into_owned();
+        self.scanner.scan_content(vec![orisu_scanner::ChangedContent::Content(content, extension)])
+    }
+
     #[napi]
     pub fn get_candidates_with_positions(&mut self, input: ChangedContent) -> Result<Vec<CandidateWithPosition>> {
         let (content, extension) = match input.into() {
@@ -141,7 +147,7 @@ impl Scanner {
             orisu_scanner::ChangedContent::Content(content, extension) => (content, extension),
         };
         let mut utf16_idx = IndexConverter::new(&content);
-        let candidates = self.scanner.get_candidates_with_positions(orisu_scanner::ChangedContent::Content(content.clone(), extension));
+        let candidates = self.scanner.get_candidates_with_positions(orisu_scanner::ChangedContent::Content(content, extension));
         Ok(candidates
             .into_iter()
             .map(|(candidate, position)| CandidateWithPosition { candidate, position: utf16_idx.get(position) })
@@ -231,6 +237,27 @@ type LoadFn<'f> = Function<'f, FnArgs<(String, String)>, LoadedStylesheet>;
 /// Throws errors whose `code` is a diagnostic code such as `INVALID_STYLESHEET`, or `InvalidArg` for `polyfills` beyond 8 bits.
 #[napi]
 pub fn compile(css: String, options: Option<CompileOptions>, load_stylesheet: Option<LoadFn<'_>>) -> Result<Compiler, &'static str> {
+    compile_with_css(&css, options, load_stylesheet)
+}
+
+#[napi(
+    js_name = "compileBytes",
+    ts_args_type = "source: Uint8Array, options?: CompileOptions, loadStylesheet?: (id: string, base: string) => LoadedStylesheet",
+    ts_return_type = "Compiler"
+)]
+pub fn compile_bytes(
+    source: BufferSlice<'_>,
+    options: Option<CompileOptions>,
+    load_stylesheet: Option<LoadFn<'_>>,
+) -> Result<Compiler, &'static str> {
+    let css = match std::str::from_utf8(&source) {
+        Ok(css) => css,
+        Err(_) => return Err(Error::new("InvalidArg", "source must be valid UTF-8")),
+    };
+    compile_with_css(css, options, load_stylesheet)
+}
+
+fn compile_with_css(css: &str, options: Option<CompileOptions>, load_stylesheet: Option<LoadFn<'_>>) -> Result<Compiler, &'static str> {
     let options = options.unwrap_or(CompileOptions { base: None, polyfills: None });
     let load = load_stylesheet.map(|load| -> Box<LoadStylesheet<'_>> {
         Box::new(move |id: &str, base: &str| {
@@ -241,7 +268,7 @@ pub fn compile(css: String, options: Option<CompileOptions>, load_stylesheet: Op
     });
     let polyfills =
         options.polyfills.map(u8::try_from).transpose().map_err(|_| Error::new("InvalidArg", "`polyfills` must fit in 8 bits"))?;
-    OwnedCompiler::compile(&css, &options.base.unwrap_or_default(), polyfills, load)
+    OwnedCompiler::compile(css, &options.base.unwrap_or_default(), polyfills, load)
         .map(Compiler)
         .map_err(|error| Error::new(error.code.name(), error.message))
 }

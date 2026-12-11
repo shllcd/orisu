@@ -188,7 +188,3 @@ pub fn apply_fixes(source: &str, diagnostics: &[Diagnostic]) -> String {
     out.push_str(&source[at..]);
     out
 }
-
-pub(crate) fn utf16_len(s: &str) -> u32 {
-    if s.is_ascii() { s.len() as u32 } else { s.encode_utf16().count() as u32 }
-}

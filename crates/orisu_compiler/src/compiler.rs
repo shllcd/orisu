@@ -6,7 +6,7 @@ use crate::compile::{Entry, compile_candidates, compile_entries_memoized, insert
 use crate::css_functions::substitute_functions;
 use crate::design_system::{Caches, DesignSystem, ExtensionRef, Session};
 use indexmap::{IndexMap, IndexSet};
-use orisu_allocator::{AllocExt, Allocator, Vec};
+use orisu_allocator::{AllocExt, Allocator, CloneIn, Vec};
 use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, walk, walk_scoped, write_css};
 use orisu_candidate::CandidateKind;
 use orisu_candidate::attributify::Attributify;
@@ -704,7 +704,7 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
     })?;
 
     let mut ds = DesignSystem::new(alloc, theme, extension);
-    let mut caches = Caches::default();
+    let mut caches = Caches::new(alloc);
     ds.important |= important;
     ds.attributify = attributify;
     ds.invalid_candidates.extend(ignored_candidates);

@@ -49,7 +49,7 @@ impl<'a> Extractor<'a> {
     }
 
     pub fn extract(&mut self) -> Vec<Extracted<'a>> {
-        let mut extracted = Vec::new();
+        let mut extracted = Vec::with_capacity((self.cursor.input.len() / 64).clamp(16, 1024));
         self.extract_into(&mut extracted, &mut Vec::new());
         extracted
     }
@@ -102,9 +102,8 @@ impl<'a> Extractor<'a> {
     }
 
     pub fn extract_variables_from_css(&mut self) -> Vec<Extracted<'a>> {
-        let mut extracted = Vec::with_capacity(100);
-
         let len = self.cursor.input.len();
+        let mut extracted = Vec::with_capacity((len / 256).clamp(100, 2048));
 
         let cursor = &mut self.cursor.clone();
         while cursor.pos < len {

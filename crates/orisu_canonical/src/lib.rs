@@ -11,7 +11,7 @@ pub use convert::{key_path_to_css_property, to_key_path};
 
 use fold::{constant_fold_declaration, locale_compare};
 use indexmap::{IndexMap, IndexSet};
-use orisu_allocator::{AllocExt, Allocator, Vec};
+use orisu_allocator::{AllocExt, Allocator, CloneIn, Vec};
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::print::{print_candidate, print_modifier, print_variant};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, Variant, VariantKind};
@@ -127,13 +127,13 @@ pub struct Canonicalizer<'a> {
 
 impl<'a> Canonicalizer<'a> {
     pub fn new(alloc: &'a Allocator) -> Self {
-        Self { alloc, ds: None, caches: Caches::default(), storage: Storage::default() }
+        Self { alloc, ds: None, caches: Caches::new(alloc), storage: Storage::default() }
     }
 
     pub fn canonicalize(&mut self, ds: &DesignSystem<'a>, candidates: &[&str], options: &CanonicalizeOptions) -> std::vec::Vec<String> {
         if self.ds != Some(ds.id()) {
             self.ds = Some(ds.id());
-            self.caches = Caches::default();
+            self.caches = Caches::new(self.alloc);
             self.storage = Storage::default();
         }
         let features = if options.collapse {
@@ -154,7 +154,7 @@ impl<'a> Canonicalizer<'a> {
 /// Runs `f` on a canonicalizer of its own arena and caches, for a worker thread.
 fn with_worker<'a, R>(ds: &DesignSystem<'a>, inline: Inline, sig: SigOpts, f: impl for<'w> FnOnce(&mut Canon<'w, '_>) -> R) -> R {
     let alloc = Allocator::default();
-    let mut caches = Caches::default();
+    let mut caches = Caches::new(&alloc);
     let mut storage = Storage::default();
     // SAFETY: `DesignSystem` has no interior mutability and is only read through `&`, so nothing allocated in the
     // shorter-lived worker arena can be stored into it; this only narrows the lifetime as covariance would.

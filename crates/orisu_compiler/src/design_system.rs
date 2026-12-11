@@ -5,6 +5,7 @@ use crate::compile::{self, CompiledRule, compile_candidates};
 use crate::css_functions::substitute_functions;
 use crate::extension::Extension;
 use indexmap::IndexMap;
+use orisu_allocator::HashMap as ArenaHashMap;
 use orisu_allocator::{AllocExt, Allocator};
 use orisu_ast::{Nodes, to_css};
 use orisu_candidate::{self, Candidate, CandidateKind, Registry, Variant, VariantKind};
@@ -57,11 +58,16 @@ impl<'a> DesignSystem<'a> {
 }
 
 /// Parse and compile results memoized for one [`DesignSystem`]; every entry lives in the session's arena.
-#[derive(Default)]
 pub struct Caches<'a> {
     parsed_variants: IndexMap<&'a str, Option<&'a Variant<'a>>, FxBuildHasher>,
-    parsed_candidates: FxHashMap<&'a str, &'a [Candidate<'a>]>,
-    compiled: FxHashMap<(Candidate<'a>, bool, Inline), &'a [CompiledRule<'a>]>,
+    parsed_candidates: ArenaHashMap<'a, &'a str, &'a [Candidate<'a>]>,
+    compiled: ArenaHashMap<'a, (Candidate<'a>, bool, Inline), &'a [CompiledRule<'a>]>,
+}
+
+impl<'a> Caches<'a> {
+    pub fn new(alloc: &'a Allocator) -> Self {
+        Self { parsed_variants: IndexMap::default(), parsed_candidates: ArenaHashMap::new_in(alloc), compiled: ArenaHashMap::new_in(alloc) }
+    }
 }
 
 /// A design system with the arena and caches of one compiler, project or canonicalizer.
