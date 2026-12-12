@@ -2,6 +2,7 @@ use crate::Tailwind;
 use orisu_allocator::Allocator;
 use orisu_canonical::{CanonicalizeOptions, Canonicalizer};
 use orisu_compiler::compiler::{self, CompileError, Compiler, LoadStylesheet, Options};
+use orisu_compiler::extension::Extension;
 
 struct State<'a> {
     compiler: Compiler<'a>,
@@ -16,7 +17,7 @@ self_cell::self_cell!(
     }
 );
 
-/// A Tailwind compiler together with the arena it lives in, and a canonicalizer created on first use.
+/// A compiler together with the arena it lives in, and a canonicalizer created on first use.
 pub struct OwnedCompiler(Arena);
 
 impl OwnedCompiler {
@@ -27,8 +28,19 @@ impl OwnedCompiler {
         polyfills: Option<u8>,
         load_stylesheet: Option<Box<LoadStylesheet<'_>>>,
     ) -> Result<Self, CompileError> {
+        Self::compile_with_extension(css, base, polyfills, load_stylesheet, &Tailwind)
+    }
+
+    /// Like [`OwnedCompiler::compile`], built from the given preset instead of Tailwind's.
+    pub fn compile_with_extension(
+        css: &str,
+        base: &str,
+        polyfills: Option<u8>,
+        load_stylesheet: Option<Box<LoadStylesheet<'_>>>,
+        extension: &'static (dyn for<'a> Extension<'a> + Sync),
+    ) -> Result<Self, CompileError> {
         Arena::try_new(Allocator::new(), |alloc| {
-            let mut options = Options { base, load_stylesheet, ..Options::new(&Tailwind) };
+            let mut options = Options { base, load_stylesheet, ..Options::new(extension) };
             if let Some(polyfills) = polyfills {
                 options.polyfills = polyfills;
             }
