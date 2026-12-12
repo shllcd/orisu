@@ -12,7 +12,7 @@ mod variants;
 
 use orisu_allocator::Allocator;
 use orisu_compiler::design_system::Session;
-use orisu_compiler::extension::Extension;
+use orisu_compiler::extension::{DiagnosticHint, Extension};
 use orisu_registry::utilities::{Registrar, Utilities};
 use orisu_registry::variants::Variants;
 use orisu_theme::Theme;
@@ -44,6 +44,30 @@ impl<'a> Extension<'a> for Tailwind {
 
     fn property_order(&self, property: &str) -> Option<u16> {
         property_order::property_order(property)
+    }
+
+    fn utilities_marker(&self) -> Option<(&'a str, &'a str)> {
+        Some(("@tailwind", "utilities"))
+    }
+
+    fn reject_directive(&self, name: &str, id: &str) -> Option<&'a str> {
+        match (name, id) {
+            ("@plugin" | "@config", "@tailwindcss/typography") => Some(" Import `orisu/presets/tailwind-typography.css` instead."),
+            ("@plugin" | "@config", "@tailwindcss/forms") => Some(" Import `orisu/presets/tailwind-forms.css` instead."),
+            ("@plugin" | "@config", _) => Some(""),
+            _ => None,
+        }
+    }
+
+    fn diagnostic_hint(&self, hint: DiagnosticHint) -> &'a str {
+        match hint {
+            DiagnosticHint::ExplicitlyDisabled => {
+                ": https://tailwindcss.com/docs/detecting-classes-in-source-files#explicitly-excluding-classes"
+            }
+            DiagnosticHint::UnknownUtility => {
+                ". Are you using CSS modules or similar and missing `@reference`? https://tailwindcss.com/docs/functions-and-directives#reference-directive"
+            }
+        }
     }
 
     fn resolve_theme(&self, ds: &Session<'_, 'a>, path: &str) -> Option<&'a str> {

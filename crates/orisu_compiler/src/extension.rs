@@ -4,6 +4,12 @@ use orisu_registry::utilities::Utilities;
 use orisu_registry::variants::Variants;
 use orisu_theme::Theme;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticHint {
+    ExplicitlyDisabled,
+    UnknownUtility,
+}
+
 /// A preset: the stylesheets, utilities, variants and theme lookups a design system is built from.
 pub trait Extension<'a> {
     fn banner(&self) -> &'a str;
@@ -19,6 +25,21 @@ pub trait Extension<'a> {
     fn property_order(&self, property: &str) -> Option<u16> {
         let _ = property;
         None
+    }
+
+    /// The at-rule marking where generated utilities are inserted, as `(name, params)` with `params` a prefix.
+    fn utilities_marker(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+
+    /// `Some(hint)` rejects the directive, with `hint` appended to the diagnostic; `None` leaves it alone.
+    fn reject_directive(&self, name: &str, id: &str) -> Option<&'a str> {
+        let _ = (name, id);
+        None
+    }
+
+    fn diagnostic_hint(&self, _hint: DiagnosticHint) -> &'a str {
+        ""
     }
 
     /// `theme(…)` with a dot path such as `colors.red.500 / 50%`.

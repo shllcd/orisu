@@ -5,6 +5,7 @@ use crate::braces::expand_braces;
 use crate::compile::{Entry, compile_candidates, compile_entries_memoized, insert_sorted};
 use crate::css_functions::substitute_functions;
 use crate::design_system::{Caches, DesignSystem, ExtensionRef, Session};
+use crate::extension::DiagnosticHint;
 use indexmap::{IndexMap, IndexSet};
 use orisu_allocator::{AllocExt, Allocator, CloneIn, Vec};
 use orisu_ast::{Ctx, Node, Nodes, Scope, Walk, node_at, node_at_mut, to_css, walk, walk_scoped, write_css};
@@ -385,6 +386,7 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
     let base = alloc.str(options.base);
     let mut ast = Vec::from_iter_in([Node::Context { ctx: Ctx { base: Some(base), ..Ctx::default() }, nodes: ast }], alloc);
     let extension = options.extension;
+    let utilities_marker = extension.utilities_marker();
     let imports = Imports { load: &mut options.load_stylesheet, extension, alloc };
     let mut features = substitute_at_imports(&mut ast, base, imports, &mut std::vec::Vec::new())?;
 
@@ -406,7 +408,7 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
         };
         let ctx = scope.ctx;
 
-        if *name == "@tailwind" && params.starts_with("utilities") {
+        if utilities_marker.is_some_and(|(marker_name, marker_params)| *name == marker_name && params.starts_with(marker_params)) {
             if utilities_params.is_some() || ctx.is_reference() {
                 return Ok(Walk::Replace(Vec::new_in(alloc)));
             }
@@ -590,10 +592,14 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
                     let path = function_arg(param, 7);
                     walk_scoped(nodes, Scope::default(), &mut |child, _| {
                         Ok::<_, String>(match child {
-                            Node::AtRule { name: "@tailwind", params: "utilities", .. } => {
+                            Node::AtRule { name: child_name, params: child_params, .. }
+                                if utilities_marker.is_some_and(|(marker_name, marker_params)| {
+                                    *child_name == marker_name && *child_params == marker_params
+                                }) =>
+                            {
                                 let mut child = std::mem::replace(child, Node::Comment(""));
                                 if let Node::AtRule { params, .. } = &mut child {
-                                    *params = alloc.concat(&["utilities source(", path, ")"]);
+                                    *params = alloc.concat(&[utilities_marker.unwrap().1, " source(", path, ")"]);
                                 }
                                 let ctx = Ctx { source_base: ctx.base, ..Ctx::default() };
                                 Walk::ReplaceStop(Vec::from_iter_in(
@@ -709,7 +715,7 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
     ds.attributify = attributify;
     ds.invalid_candidates.extend(ignored_candidates);
 
-    reject_modules(&ast)?;
+    reject_modules(&ast, extension)?;
 
     for &name in custom_variants.keys() {
         ds.variants.static_variant(name, Compounds::STYLE_RULES, |_, _, _| Some(()));
@@ -798,7 +804,10 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
     ast.insert(0, Node::Comment(ds.extension().banner()));
     let utilities_path = utilities_params.and_then(|ptr| {
         let mut path = std::vec::Vec::new();
-        let is_marker = |n: &Node<'_>| matches!(n, Node::AtRule { name: "@tailwind", params, .. } if params.as_ptr() == ptr);
+        let is_marker = |n: &Node<'_>| {
+            matches!(n, Node::AtRule { name, params, .. } if params.as_ptr() == ptr)
+                && utilities_marker.is_some_and(|(marker_name, _)| matches!(n, Node::AtRule { name, .. } if *name == marker_name))
+        };
         find_path(&ast, &is_marker, &mut path).then_some(path)
     });
     if let Some(path) = &utilities_path
@@ -824,23 +833,21 @@ fn with_body<'a, R>(
     result
 }
 
-fn reject_modules(ast: &Nodes<'_>) -> Result<(), Report> {
+fn reject_modules(ast: &Nodes<'_>, extension: ExtensionRef<'_>) -> Result<(), Report> {
     let mut found = None;
     walk(ast, &mut |node| {
-        if let Node::AtRule { name: name @ ("@plugin" | "@config"), params, .. } = node
+        if let Node::AtRule { name, params, .. } = node
             && found.is_none()
         {
-            found = Some((&name[1..], params.get(1..params.len().saturating_sub(1)).unwrap_or("")));
+            let id = params.get(1..params.len().saturating_sub(1)).unwrap_or("");
+            if let Some(hint) = extension.reject_directive(name, id) {
+                found = Some((&name[1..], id, hint));
+            }
         }
         found.is_none()
     });
-    let Some((directive, id)) = found else {
+    let Some((directive, id, hint)) = found else {
         return Ok(());
-    };
-    let hint = match id {
-        "@tailwindcss/typography" => " Import `orisu/presets/tailwind-typography.css` instead.",
-        "@tailwindcss/forms" => " Import `orisu/presets/tailwind-forms.css` instead.",
-        _ => "",
     };
     Err(Report::new(Code::UnsupportedPlugin, Span::new(0, 0)).arg("directive", directive).arg("id", id).arg("hint", hint))
 }
@@ -1213,7 +1220,8 @@ fn apply_error(candidate: &str, ds: &mut Session<'_, '_>) -> String {
     }
     if ds.invalid_candidates.contains(candidate) {
         return format!(
-            "Cannot apply utility class `{candidate}` because it has been explicitly disabled: https://tailwindcss.com/docs/detecting-classes-in-source-files#explicitly-excluding-classes"
+            "Cannot apply utility class `{candidate}` because it has been explicitly disabled{}",
+            ds.extension().diagnostic_hint(DiagnosticHint::ExplicitlyDisabled)
         );
     }
     let parts = segment(candidate, b':');
@@ -1248,7 +1256,8 @@ fn apply_error(candidate: &str, ds: &mut Session<'_, '_>) -> String {
     }
     if ds.theme.is_empty() {
         return format!(
-            "Cannot apply unknown utility class `{candidate}`. Are you using CSS modules or similar and missing `@reference`? https://tailwindcss.com/docs/functions-and-directives#reference-directive"
+            "Cannot apply unknown utility class `{candidate}`{}",
+            ds.extension().diagnostic_hint(DiagnosticHint::UnknownUtility)
         );
     }
     format!("Cannot apply unknown utility class `{candidate}`")
