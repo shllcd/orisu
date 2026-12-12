@@ -1,6 +1,6 @@
 use std::fmt::Write;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use orisu_compiler::compiler::features;
 use orisu_diagnostics::CATALOG;
@@ -12,6 +12,7 @@ use crate::harness::root;
 pub fn run(args: &[String]) -> Result<(), String> {
     let check = args.iter().any(|arg| arg == "--check");
     let root = root();
+    check_assets(root)?;
     let outputs = [
         (root.join("packages/orisu/skills/orisu-diagnostics/SKILL.md"), orisu_diagnostics::render_skill()),
         (root.join("packages/orisu/src/codes.ts"), codes()),
@@ -321,4 +322,169 @@ fn flag_object(out: &mut String, doc: &str, name: &str, flags: &[(&str, u8)]) {
         let _ = writeln!(out, "  {flag}: {value},");
     }
     out.push_str("} as const;\n");
+}
+
+fn check_assets(root: &Path) -> Result<(), String> {
+    let dir = root.join("crates/orisu_compat_tailwind/assets");
+    let read = |name: &str| fs::read_to_string(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let theme = read("theme.css")?;
+    let index = read("index.css")?;
+    let preflight = read("preflight.css")?;
+    let utilities = read("utilities.css")?;
+    let theme_blocks = extract_blocks(&theme, "@theme");
+    let index_blocks = extract_blocks(&index, "@theme");
+    if theme_blocks.len() != index_blocks.len() {
+        return Err(format!("index.css has {} @theme blocks, theme.css has {}", index_blocks.len(), theme_blocks.len()));
+    }
+    for (i, (expected, actual)) in theme_blocks.iter().zip(&index_blocks).enumerate() {
+        if normalized_decls(expected) != normalized_decls(actual) {
+            return Err(format!("index.css @theme block {i} differs from theme.css; theme.css is the source of truth"));
+        }
+    }
+    let base = extract_blocks(&index, "@layer base").into_iter().next().ok_or_else(|| "index.css has no @layer base block".to_owned())?;
+    if normalize_rules(&preflight) != normalize_rules(&base) {
+        return Err("index.css @layer base differs from preflight.css; preflight.css is the source of truth".to_owned());
+    }
+    if !index.contains(utilities.trim()) {
+        return Err("index.css does not contain utilities.css".to_owned());
+    }
+    Ok(())
+}
+
+fn extract_blocks(text: &str, marker: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(pos) = rest.find(marker) {
+        let after = &rest[pos..];
+        let Some(open) = after.find('{') else {
+            break;
+        };
+        let start = open + 1;
+        let bytes = after.as_bytes();
+        let mut depth = 1;
+        let mut quote = None;
+        let mut end = None;
+        let mut i = start;
+        while i < bytes.len() {
+            let b = bytes[i];
+            match quote {
+                Some(q) => {
+                    if b == b'\\' {
+                        i += 1;
+                    } else if b == q {
+                        quote = None;
+                    }
+                }
+                None if b == b'\'' || b == b'"' => quote = Some(b),
+                None if b == b'{' => depth += 1,
+                None if b == b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let Some(end) = end else {
+            break;
+        };
+        out.push(after[start..end].to_owned());
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+fn strip_comments(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut quote = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                out.push(b as char);
+                if b == b'\\' && i + 1 < bytes.len() {
+                    i += 1;
+                    out.push(bytes[i] as char);
+                } else if b == q {
+                    quote = None;
+                }
+            }
+            None if b == b'\'' || b == b'"' => {
+                quote = Some(b);
+                out.push(b as char);
+            }
+            None if b == b'/' && bytes.get(i + 1) == Some(&b'*') => {
+                let mut j = i + 2;
+                while j + 1 < bytes.len() && !(bytes[j] == b'*' && bytes[j + 1] == b'/') {
+                    j += 1;
+                }
+                out.push(' ');
+                i = j + 1;
+            }
+            None => out.push(b as char),
+        }
+        i += 1;
+    }
+    out
+}
+
+fn normalized_decls(block: &str) -> Vec<String> {
+    let clean = strip_comments(block);
+    let bytes = clean.as_bytes();
+    let mut decls = Vec::new();
+    let mut depth = 0i32;
+    let mut quote = None;
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == b'\\' {
+                    i += 1;
+                } else if b == q {
+                    quote = None;
+                }
+            }
+            None if b == b'\'' || b == b'"' => quote = Some(b),
+            None if matches!(b, b'(' | b'[' | b'{') => depth += 1,
+            None if matches!(b, b')' | b']' | b'}') => depth -= 1,
+            None if b == b';' && depth == 0 => {
+                decls.push(normalize_decl(&clean[start..i]));
+                start = i + 1;
+            }
+            None => {}
+        }
+        i += 1;
+    }
+    let tail = normalize_decl(&clean[start..]);
+    if !tail.is_empty() {
+        decls.push(tail);
+    }
+    decls
+}
+
+fn normalize_decl(decl: &str) -> String {
+    decl.split_whitespace().collect::<Vec<_>>().join(" ").replace('\'', "\"").replace("( ", "(").replace(" )", ")").replace(" ,", ",")
+}
+
+fn normalize_rules(text: &str) -> String {
+    let collapsed = strip_comments(text).split_whitespace().collect::<Vec<_>>().join(" ").replace('\'', "\"");
+    let chars: Vec<char> = collapsed.chars().collect();
+    let mut out = String::with_capacity(collapsed.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == ' '
+            && (chars.get(i.wrapping_sub(1)).is_some_and(|p| "{}();,:>+~".contains(*p))
+                || chars.get(i + 1).is_some_and(|n| "{}();,:>+~".contains(*n)))
+        {
+            continue;
+        }
+        out.push(c);
+    }
+    out
 }
