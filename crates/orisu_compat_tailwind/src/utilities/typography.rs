@@ -2,7 +2,7 @@ use super::{NEG, PLAIN, POSITIONS, arbitrary_type};
 use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer, js_number};
-use orisu_registry::utilities::{Functional, Registrar, Suggest};
+use orisu_registry::utilities::{Functional, Registrar, Suggest, template_nodes};
 
 const BLEND_MODES: [&str; 16] = [
     "normal",
@@ -42,17 +42,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_decls("mix-blend-plus-lighter", &[("mix-blend-mode", "plus-lighter")]);
 
     r.static_decls("fill-none", &[("fill", "none")]);
-    r.functional_fn("fill", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        let value = match value? {
-            UtilityValue::Arbitrary { value, .. } => cx.as_color(value, modifier),
-            UtilityValue::Named { value, .. } => cx.resolve_theme_color(value, modifier, &["--fill", "--color"]),
-        };
-        cx.one("fill", value?)
-    });
-    r.suggest("fill", vec![Suggest::color(&["--fill", "--color"])]);
+    r.color_decl("fill", &["--fill", "--color"], "fill");
 
     r.static_decls("stroke-none", &[("stroke", "none")]);
     r.functional_fn("stroke", |cx, c| {
@@ -125,11 +115,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             return None;
         };
         let weight = |v| {
-            Some(cx.nodes([
-                cx.at_root([cx.property("--tw-font-weight", None, None)]),
-                cx.decl("--tw-font-weight", v),
-                cx.decl("font-weight", v),
-            ]))
+            Some(template_nodes(cx, &[("--tw-font-weight", None, None)], &[("--tw-font-weight", "{value}"), ("font-weight", "{value}")], v))
         };
         match value? {
             UtilityValue::Arbitrary { data_type, value } => {

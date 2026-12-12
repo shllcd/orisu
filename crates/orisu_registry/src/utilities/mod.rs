@@ -824,6 +824,11 @@ impl<'a> Registrar<'a, '_> {
         self.suggest(name, vec![Suggest::color(keys)]);
     }
 
+    /// [`Registrar::color`] for utilities setting one property to the resolved color.
+    pub fn color_decl(&mut self, name: &str, keys: &'a [&'a str], property: &'a str) {
+        self.color(name, keys, move |cx, value| cx.one(property, value));
+    }
+
     pub fn spacing(
         &mut self,
         name: &str,
