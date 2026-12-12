@@ -1,9 +1,7 @@
-use super::{arbitrary_type, bare_px};
+use super::bare_px;
 use orisu_allocator::Vec;
 use orisu_ast::{Node, SORT_PROPERTY};
-use orisu_candidate::{CandidateKind, UtilityValue};
-use orisu_parser::infer::{DataType, is_positive_integer};
-use orisu_registry::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
+use orisu_registry::utilities::{BareValue, Cx, DefaultValue, DualSpec, Functional, Registrar, Suggest};
 
 const NOT_LAST_CHILD: &str = ":where(& > :not(:last-child))";
 
@@ -28,43 +26,25 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         let style = r.cat(&[side, "-style"]);
         let width = r.cat(&[side, "-width"]);
         let color = r.cat(&[side, "-color"]);
-        r.functional_fn(root, move |cx, c| {
-            let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-                return None;
-            };
-            let with_width = |v| Some(cx.nodes([border_properties(cx), cx.decl(style, "var(--tw-border-style)"), cx.decl(width, v)]));
-            let Some(value) = value else {
-                if modifier.is_some() {
-                    return None;
-                }
-                return with_width(cx.theme.get(&["--default-border-width"]).unwrap_or("1px"));
-            };
-            match value {
-                UtilityValue::Arbitrary { data_type, value } => {
-                    match arbitrary_type(data_type, value, &[DataType::Color, DataType::LineWidth, DataType::Length]) {
-                        Some("line-width" | "length") => {
-                            if modifier.is_some() {
-                                return None;
-                            }
-                            with_width(value)
-                        }
-                        _ => cx.one(color, cx.as_color(value, modifier)?),
-                    }
-                }
-                UtilityValue::Named { value, .. } => {
-                    if let Some(v) = cx.resolve_theme_color(value, modifier, &["--border-color", "--color"]) {
-                        return cx.one(color, v);
-                    }
-                    if modifier.is_some() {
-                        return None;
-                    }
-                    if let Some(v) = cx.resolve(Some(value), &["--border-width"]).filter(|v| !v.is_empty()) {
-                        return with_width(v);
-                    }
-                    is_positive_integer(value).then(|| with_width(cx.cat(&[value, "px"])))?
-                }
-            }
-        });
+        let default_width = r.theme.get(&["--default-border-width"]).unwrap_or("1px");
+        let width_keys = r.keys(&["--border-width"]);
+        let color_decls = r.decls(&[(color, "{value}")]);
+        let width_decls = r.decls(&[(style, "var(--tw-border-style)"), (width, "{value}")]);
+        r.dual(
+            root,
+            DualSpec {
+                color_keys: &["--border-color", "--color"],
+                width_keys,
+                width_types: &["line-width", "length"],
+                color_first: true,
+                width_bare: BareValue::Px,
+                default_width: Some(default_width),
+                color_decls,
+                width_properties: &[("--tw-border-style", Some("solid"), None)],
+                width_decls,
+                ..Default::default()
+            },
+        );
         r.suggest(
             root,
             vec![

@@ -1,18 +1,14 @@
-use super::{arbitrary_type, bare_px, push_alpha_replaced_shadow};
+use super::{arbitrary_type, push_alpha_replaced_shadow};
 use orisu_allocator::Vec;
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{CandidateKind, Modifier, UtilityValue};
-use orisu_parser::infer::{DataType, is_multiple_of_quarter, is_positive_integer};
-use orisu_registry::utilities::{Cx, Functional, Registrar, STEPS_OF_5, Suggest};
+use orisu_parser::infer::{DataType, is_multiple_of_quarter};
+use orisu_registry::utilities::{BareValue, Cx, DualSpec, Functional, Registrar, STEPS_OF_5, Suggest, template_nodes};
 
 const BOX_SHADOW_VALUE: &str =
     "var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow)";
 const NULL_SHADOW: &str = "0 0 #0000";
 const RING_OFFSET_SHADOW: &str = "var(--tw-ring-inset, ) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color)";
-
-fn outline_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([cx.property("--tw-outline-style", Some("solid"), None)])
-}
 
 fn text_shadow_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
     cx.at_root([
@@ -21,23 +17,25 @@ fn text_shadow_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
     ])
 }
 
+const BOX_SHADOW_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-shadow", Some(NULL_SHADOW), None),
+    ("--tw-shadow-color", None, None),
+    ("--tw-shadow-alpha", Some("100%"), Some("<percentage>")),
+    ("--tw-inset-shadow", Some(NULL_SHADOW), None),
+    ("--tw-inset-shadow-color", None, None),
+    ("--tw-inset-shadow-alpha", Some("100%"), Some("<percentage>")),
+    ("--tw-ring-color", None, None),
+    ("--tw-ring-shadow", Some(NULL_SHADOW), None),
+    ("--tw-inset-ring-color", None, None),
+    ("--tw-inset-ring-shadow", Some(NULL_SHADOW), None),
+    ("--tw-ring-inset", None, None),
+    ("--tw-ring-offset-width", Some("0px"), Some("<length>")),
+    ("--tw-ring-offset-color", Some("#fff"), None),
+    ("--tw-ring-offset-shadow", Some(NULL_SHADOW), None),
+];
+
 fn box_shadow_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-shadow", Some(NULL_SHADOW), None),
-        cx.property("--tw-shadow-color", None, None),
-        cx.property("--tw-shadow-alpha", Some("100%"), Some("<percentage>")),
-        cx.property("--tw-inset-shadow", Some(NULL_SHADOW), None),
-        cx.property("--tw-inset-shadow-color", None, None),
-        cx.property("--tw-inset-shadow-alpha", Some("100%"), Some("<percentage>")),
-        cx.property("--tw-ring-color", None, None),
-        cx.property("--tw-ring-shadow", Some(NULL_SHADOW), None),
-        cx.property("--tw-inset-ring-color", None, None),
-        cx.property("--tw-inset-ring-shadow", Some(NULL_SHADOW), None),
-        cx.property("--tw-ring-inset", None, None),
-        cx.property("--tw-ring-offset-width", Some("0px"), Some("<length>")),
-        cx.property("--tw-ring-offset-color", Some("#fff"), None),
-        cx.property("--tw-ring-offset-shadow", Some(NULL_SHADOW), None),
-    ])
+    template_nodes(cx, BOX_SHADOW_PROPERTIES, &[], "").into_iter().next().unwrap()
 }
 
 fn shadow_alpha<'a>(cx: &Cx<'a, '_>, modifier: Option<Modifier<'a>>) -> Option<&'a str> {
@@ -133,48 +131,24 @@ fn ring<'a>(
     head: &'static str,
     tail: &'a str,
 ) {
-    r.functional_fn(name, move |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        let width = |v: &'a str| {
-            Some(cx.nodes([
-                box_shadow_properties(cx),
-                cx.decl(shadow_var, cx.cat(&[head, v, tail])),
-                cx.decl("box-shadow", BOX_SHADOW_VALUE),
-            ]))
-        };
-        let Some(value) = value else {
-            if modifier.is_some() {
-                return None;
-            }
-            return width(default_width);
-        };
-        match value {
-            UtilityValue::Arbitrary { data_type, value } => {
-                if arbitrary_type(data_type, value, &[DataType::Color, DataType::Length]) == Some("length") {
-                    if modifier.is_some() {
-                        return None;
-                    }
-                    return width(value);
-                }
-                cx.one(color_var, cx.as_color(value, modifier)?)
-            }
-            UtilityValue::Named { value, .. } => {
-                if let Some(v) = cx.resolve_theme_color(value, modifier, &["--ring-color", "--color"]) {
-                    return cx.one(color_var, v);
-                }
-                if modifier.is_some() {
-                    return None;
-                }
-                let v = cx
-                    .resolve(Some(value), &["--ring-width"])
-                    .or_else(|| is_positive_integer(value).then(|| cx.cat(&[value, "px"])))
-                    .filter(|v| !v.is_empty())?;
-                width(v)
-            }
-        }
-    });
+    let wrapped = r.cat(&[head, "{value}", tail]);
+    let width_decls = r.decls(&[(shadow_var, wrapped), ("box-shadow", BOX_SHADOW_VALUE)]);
+    let color_decls = r.decls(&[(color_var, "{value}")]);
+    r.dual(
+        name,
+        DualSpec {
+            color_keys: &["--ring-color", "--color"],
+            width_keys: &["--ring-width"],
+            width_types: &["length"],
+            color_first: true,
+            width_bare: BareValue::Px,
+            default_width: Some(default_width),
+            color_decls,
+            width_properties: BOX_SHADOW_PROPERTIES,
+            width_decls,
+            ..Default::default()
+        },
+    );
     r.suggest(
         name,
         vec![
@@ -215,44 +189,22 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     for style in ["none", "solid", "dashed", "dotted", "double"] {
         r.static_decls(&format!("outline-{style}"), &[("--tw-outline-style", style), ("outline-style", style)]);
     }
-    r.functional_fn("outline", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        let width =
-            |v| Some(cx.nodes([outline_properties(cx), cx.decl("outline-style", "var(--tw-outline-style)"), cx.decl("outline-width", v)]));
-        let Some(value) = value else {
-            if modifier.is_some() {
-                return None;
-            }
-            return width(cx.theme.get(&["--default-outline-width"]).unwrap_or("1px"));
-        };
-        match value {
-            UtilityValue::Arbitrary { data_type, value } => {
-                match arbitrary_type(data_type, value, &[DataType::Color, DataType::Length, DataType::Number, DataType::Percentage]) {
-                    Some("length" | "number" | "percentage") => {
-                        if modifier.is_some() {
-                            return None;
-                        }
-                        width(value)
-                    }
-                    _ => cx.one("outline-color", cx.as_color(value, modifier)?),
-                }
-            }
-            UtilityValue::Named { value, .. } => {
-                if let Some(v) = cx.resolve_theme_color(value, modifier, &["--outline-color", "--color"]) {
-                    return cx.one("outline-color", v);
-                }
-                if modifier.is_some() {
-                    return None;
-                }
-                if let Some(v) = cx.resolve(Some(value), &["--outline-width"]).filter(|v| !v.is_empty()) {
-                    return width(v);
-                }
-                is_positive_integer(value).then(|| width(cx.cat(&[value, "px"])))?
-            }
-        }
-    });
+    let default_width = r.theme.get(&["--default-outline-width"]).unwrap_or("1px");
+    r.dual(
+        "outline",
+        DualSpec {
+            color_keys: &["--outline-color", "--color"],
+            width_keys: &["--outline-width"],
+            width_types: &["length", "number", "percentage"],
+            color_first: true,
+            width_bare: BareValue::Px,
+            default_width: Some(default_width),
+            color_decls: &[("outline-color", "{value}")],
+            width_properties: &[("--tw-outline-style", Some("solid"), None)],
+            width_decls: &[("outline-style", "var(--tw-outline-style)"), ("outline-width", "{value}")],
+            ..Default::default()
+        },
+    );
     r.suggest(
         "outline",
         vec![
@@ -260,19 +212,16 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             Suggest::values(&["0", "1", "2", "4", "8"]).keys(&["--outline-width"]),
         ],
     );
-    r.functional("outline-offset", Functional::decl("outline-offset").negative().keys(&["--outline-offset"]).bare(bare_px));
+    r.functional("outline-offset", Functional::decl("outline-offset").negative().keys(&["--outline-offset"]).bare_kind(BareValue::Px));
     r.suggest("outline-offset", vec![Suggest::values(&["0", "1", "2", "4", "8"]).negative(true).keys(&["--outline-offset"])]);
 
-    r.functional(
-        "opacity",
-        Functional::decl("opacity").keys(&["--opacity"]).bare(|cx, n| is_multiple_of_quarter(n.value).then(|| cx.cat(&[n.value, "%"]))),
-    );
+    r.functional("opacity", Functional::decl("opacity").keys(&["--opacity"]).bare_kind(BareValue::QuarterPercent));
     r.suggest("opacity", vec![Suggest::values(&STEPS_OF_5).keys(&["--opacity"])]);
 
     let auto = r.statics(&[("auto", &[("text-underline-offset", "auto")])]);
     r.functional(
         "underline-offset",
-        Functional::decl("text-underline-offset").negative().keys(&["--text-underline-offset"]).bare(bare_px).statics(auto),
+        Functional::decl("text-underline-offset").negative().keys(&["--text-underline-offset"]).bare_kind(BareValue::Px).statics(auto),
     );
     r.suggest("underline-offset", vec![Suggest::values(&["0", "1", "2", "4", "8"]).negative(true).keys(&["--text-underline-offset"])]);
 
@@ -384,36 +333,18 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         " var(--tw-inset-ring-color, currentcolor)",
     );
 
-    r.functional_fn("ring-offset", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        let width = |v| Some(cx.nodes([cx.decl("--tw-ring-offset-width", v), cx.decl("--tw-ring-offset-shadow", RING_OFFSET_SHADOW)]));
-        match value? {
-            UtilityValue::Arbitrary { data_type, value } => {
-                if arbitrary_type(data_type, value, &[DataType::Color, DataType::Length]) == Some("length") {
-                    if modifier.is_some() {
-                        return None;
-                    }
-                    return width(value);
-                }
-                cx.one("--tw-ring-offset-color", cx.as_color(value, modifier)?)
-            }
-            UtilityValue::Named { value, .. } => {
-                let w = cx
-                    .resolve(Some(value), &["--ring-offset-width"])
-                    .filter(|v| !v.is_empty())
-                    .or_else(|| is_positive_integer(value).then(|| cx.cat(&[value, "px"])));
-                if let Some(w) = w {
-                    if modifier.is_some() {
-                        return None;
-                    }
-                    return width(w);
-                }
-                cx.one("--tw-ring-offset-color", cx.resolve_theme_color(value, modifier, &["--ring-offset-color", "--color"])?)
-            }
-        }
-    });
+    r.dual(
+        "ring-offset",
+        DualSpec {
+            color_keys: &["--ring-offset-color", "--color"],
+            width_keys: &["--ring-offset-width"],
+            width_types: &["length"],
+            width_bare: BareValue::Px,
+            color_decls: &[("--tw-ring-offset-color", "{value}")],
+            width_decls: &[("--tw-ring-offset-width", "{value}"), ("--tw-ring-offset-shadow", RING_OFFSET_SHADOW)],
+            ..Default::default()
+        },
+    );
     r.suggest(
         "ring-offset",
         vec![
