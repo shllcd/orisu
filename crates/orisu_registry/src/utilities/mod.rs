@@ -443,6 +443,7 @@ pub enum DefaultValue<'a> {
 pub enum BareValue {
     Integer,
     Percent,
+    QuarterPercent,
     Deg,
     Px,
     Ms,
@@ -453,6 +454,7 @@ fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<
     match kind {
         BareValue::Integer => is_positive_integer(named.value).then_some(named.value),
         BareValue::Percent => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "%"])),
+        BareValue::QuarterPercent => is_multiple_of_quarter(named.value).then(|| cx.cat(&[named.value, "%"])),
         BareValue::Deg => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "deg"])),
         BareValue::Px => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "px"])),
         BareValue::Ms => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "ms"])),

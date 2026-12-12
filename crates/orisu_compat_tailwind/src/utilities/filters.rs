@@ -1,61 +1,48 @@
-use super::{arbitrary_type, bare_deg, bare_percent, push_alpha_replaced_drop_shadow};
+use super::{arbitrary_type, push_alpha_replaced_drop_shadow};
 use orisu_allocator::Vec;
-use orisu_ast::{Node, Nodes};
+use orisu_ast::Node;
 use orisu_candidate::{CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_multiple_of_quarter};
 use orisu_parser::segment::segment;
-use orisu_registry::utilities::{Cx, DefaultValue, Functional, Named, Registrar, STEPS_OF_5, Suggest};
+use orisu_registry::utilities::{BareValue, Cx, DefaultValue, Functional, Registrar, STEPS_OF_5, Suggest, template_nodes};
 
 const FILTER_VALUE: &str = "var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, )";
 
 const BACKDROP_FILTER_VALUE: &str = "var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, )";
 
+const FILTER_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-blur", None, None),
+    ("--tw-brightness", None, None),
+    ("--tw-contrast", None, None),
+    ("--tw-grayscale", None, None),
+    ("--tw-hue-rotate", None, None),
+    ("--tw-invert", None, None),
+    ("--tw-opacity", None, None),
+    ("--tw-saturate", None, None),
+    ("--tw-sepia", None, None),
+    ("--tw-drop-shadow", None, None),
+    ("--tw-drop-shadow-color", None, None),
+    ("--tw-drop-shadow-alpha", Some("100%"), Some("<percentage>")),
+    ("--tw-drop-shadow-size", None, None),
+];
+
+const BACKDROP_FILTER_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-backdrop-blur", None, None),
+    ("--tw-backdrop-brightness", None, None),
+    ("--tw-backdrop-contrast", None, None),
+    ("--tw-backdrop-grayscale", None, None),
+    ("--tw-backdrop-hue-rotate", None, None),
+    ("--tw-backdrop-invert", None, None),
+    ("--tw-backdrop-opacity", None, None),
+    ("--tw-backdrop-saturate", None, None),
+    ("--tw-backdrop-sepia", None, None),
+];
+
 fn filter_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-blur", None, None),
-        cx.property("--tw-brightness", None, None),
-        cx.property("--tw-contrast", None, None),
-        cx.property("--tw-grayscale", None, None),
-        cx.property("--tw-hue-rotate", None, None),
-        cx.property("--tw-invert", None, None),
-        cx.property("--tw-opacity", None, None),
-        cx.property("--tw-saturate", None, None),
-        cx.property("--tw-sepia", None, None),
-        cx.property("--tw-drop-shadow", None, None),
-        cx.property("--tw-drop-shadow-color", None, None),
-        cx.property("--tw-drop-shadow-alpha", Some("100%"), Some("<percentage>")),
-        cx.property("--tw-drop-shadow-size", None, None),
-    ])
+    template_nodes(cx, FILTER_PROPERTIES, &[], "").into_iter().next().unwrap()
 }
 
-fn backdrop_filter_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-backdrop-blur", None, None),
-        cx.property("--tw-backdrop-brightness", None, None),
-        cx.property("--tw-backdrop-contrast", None, None),
-        cx.property("--tw-backdrop-grayscale", None, None),
-        cx.property("--tw-backdrop-hue-rotate", None, None),
-        cx.property("--tw-backdrop-invert", None, None),
-        cx.property("--tw-backdrop-opacity", None, None),
-        cx.property("--tw-backdrop-saturate", None, None),
-        cx.property("--tw-backdrop-sepia", None, None),
-    ])
-}
-
-fn filter<'a>(cx: &Cx<'a, '_>, var: &'a str, value: &'a str) -> Option<Nodes<'a>> {
-    Some(cx.nodes([filter_properties(cx), cx.decl(var, value), cx.decl("filter", FILTER_VALUE)]))
-}
-
-fn backdrop<'a>(cx: &Cx<'a, '_>, var: &'a str, value: &'a str) -> Option<Nodes<'a>> {
-    Some(cx.nodes([
-        backdrop_filter_properties(cx),
-        cx.decl(var, value),
-        cx.decl("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE),
-        cx.decl("backdrop-filter", BACKDROP_FILTER_VALUE),
-    ]))
-}
-
-type Bare = for<'a, 't> fn(&Cx<'a, 't>, Named<'a>) -> Option<&'a str>;
+type Bare = BareValue;
 
 fn filter_pair<'a>(
     r: &mut Registrar<'a, '_>,
@@ -70,12 +57,14 @@ fn filter_pair<'a>(
         let full = if is_backdrop { format!("backdrop-{name}") } else { name.to_owned() };
         let var = r.cat(&["--tw-", &full]);
         let keys = if is_backdrop { r.keys(&[&format!("--{full}"), &format!("--{name}")]) } else { r.keys(&[&format!("--{name}")]) };
-        let mut desc = Functional::new(move |cx, v, _| {
-            let value = cx.cat(&[open, v, ")"]);
-            if is_backdrop { backdrop(cx, var, value) } else { filter(cx, var, value) }
-        })
-        .keys(keys)
-        .bare(bare);
+        let wrapped = r.cat(&[open, "{value})"]);
+        let decls = if is_backdrop {
+            r.decls(&[(var, wrapped), ("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE), ("backdrop-filter", BACKDROP_FILTER_VALUE)])
+        } else {
+            r.decls(&[(var, wrapped), ("filter", FILTER_VALUE)])
+        };
+        let properties = if is_backdrop { BACKDROP_FILTER_PROPERTIES } else { FILTER_PROPERTIES };
+        let mut desc = Functional::template(properties, decls).keys(keys).bare_kind(bare);
         if let Some(default) = default {
             desc = desc.default_value(DefaultValue::Value(default));
         }
@@ -96,7 +85,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             return None;
         };
         match value {
-            None => Some(cx.nodes([filter_properties(cx), cx.decl("filter", FILTER_VALUE)])),
+            None => Some(template_nodes(cx, FILTER_PROPERTIES, &[("filter", FILTER_VALUE)], "")),
             Some(UtilityValue::Arbitrary { value, .. }) => cx.one("filter", value),
             Some(UtilityValue::Named { value: "none", .. }) => cx.one("filter", "none"),
             Some(UtilityValue::Named { .. }) => None,
@@ -108,11 +97,12 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         };
         let value = match value {
             None => {
-                return Some(cx.nodes([
-                    backdrop_filter_properties(cx),
-                    cx.decl("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE),
-                    cx.decl("backdrop-filter", BACKDROP_FILTER_VALUE),
-                ]));
+                return Some(template_nodes(
+                    cx,
+                    BACKDROP_FILTER_PROPERTIES,
+                    &[("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE), ("backdrop-filter", BACKDROP_FILTER_VALUE)],
+                    "",
+                ));
             }
             Some(UtilityValue::Arbitrary { value, .. }) => value,
             Some(UtilityValue::Named { value: "none", .. }) => "none",
@@ -123,25 +113,45 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "blur",
-        Functional::new(|cx, v, _| filter(cx, "--tw-blur", cx.cat(&["blur(", v, ")"])))
+        Functional::template(FILTER_PROPERTIES, &[("--tw-blur", "blur({value})"), ("filter", FILTER_VALUE)])
             .keys(&["--blur"])
-            .static_nodes(&["none"], |cx, _| filter(cx, "--tw-blur", " ")),
+            .static_nodes(&["none"], |cx, _| {
+                Some(template_nodes(cx, FILTER_PROPERTIES, &[("--tw-blur", " "), ("filter", FILTER_VALUE)], ""))
+            }),
     );
     r.functional(
         "backdrop-blur",
-        Functional::new(|cx, v, _| backdrop(cx, "--tw-backdrop-blur", cx.cat(&["blur(", v, ")"])))
-            .keys(&["--backdrop-blur", "--blur"])
-            .static_nodes(&["none"], |cx, _| backdrop(cx, "--tw-backdrop-blur", " ")),
+        Functional::template(
+            BACKDROP_FILTER_PROPERTIES,
+            &[
+                ("--tw-backdrop-blur", "blur({value})"),
+                ("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE),
+                ("backdrop-filter", BACKDROP_FILTER_VALUE),
+            ],
+        )
+        .keys(&["--backdrop-blur", "--blur"])
+        .static_nodes(&["none"], |cx, _| {
+            Some(template_nodes(
+                cx,
+                BACKDROP_FILTER_PROPERTIES,
+                &[
+                    ("--tw-backdrop-blur", " "),
+                    ("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE),
+                    ("backdrop-filter", BACKDROP_FILTER_VALUE),
+                ],
+                "",
+            ))
+        }),
     );
-    filter_pair(r, "brightness", bare_percent, None, false, &["0", "50", "75", "90", "95", "100", "105", "110", "125", "150", "200"]);
-    filter_pair(r, "contrast", bare_percent, None, false, &["0", "50", "75", "100", "125", "150", "200"]);
-    filter_pair(r, "grayscale", bare_percent, Some("100%"), false, &["0", "25", "50", "75", "100"]);
-    filter_pair(r, "hue-rotate", bare_deg, None, true, &["0", "15", "30", "60", "90", "180"]);
-    filter_pair(r, "invert", bare_percent, Some("100%"), false, &["0", "25", "50", "75", "100"]);
-    filter_pair(r, "saturate", bare_percent, None, false, &["0", "50", "100", "150", "200"]);
-    filter_pair(r, "sepia", bare_percent, Some("100%"), false, &["0", "50", "100"]);
+    filter_pair(r, "brightness", BareValue::Percent, None, false, &["0", "50", "75", "90", "95", "100", "105", "110", "125", "150", "200"]);
+    filter_pair(r, "contrast", BareValue::Percent, None, false, &["0", "50", "75", "100", "125", "150", "200"]);
+    filter_pair(r, "grayscale", BareValue::Percent, Some("100%"), false, &["0", "25", "50", "75", "100"]);
+    filter_pair(r, "hue-rotate", BareValue::Deg, None, true, &["0", "15", "30", "60", "90", "180"]);
+    filter_pair(r, "invert", BareValue::Percent, Some("100%"), false, &["0", "25", "50", "75", "100"]);
+    filter_pair(r, "saturate", BareValue::Percent, None, false, &["0", "50", "100", "150", "200"]);
+    filter_pair(r, "sepia", BareValue::Percent, Some("100%"), false, &["0", "50", "100"]);
 
-    r.static_fn("drop-shadow-none", |cx, _| filter(cx, "--tw-drop-shadow", " "));
+    r.static_template("drop-shadow-none", FILTER_PROPERTIES, &[("--tw-drop-shadow", " "), ("filter", FILTER_VALUE)]);
     r.functional_fn("drop-shadow", |cx, c| {
         let CandidateKind::Functional { value, modifier, .. } = c.kind else {
             return None;
@@ -213,9 +223,16 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "backdrop-opacity",
-        Functional::new(|cx, v, _| backdrop(cx, "--tw-backdrop-opacity", cx.cat(&["opacity(", v, ")"])))
-            .keys(&["--backdrop-opacity", "--opacity"])
-            .bare(|cx, n| is_multiple_of_quarter(n.value).then(|| cx.cat(&[n.value, "%"]))),
+        Functional::template(
+            BACKDROP_FILTER_PROPERTIES,
+            &[
+                ("--tw-backdrop-opacity", "opacity({value})"),
+                ("-webkit-backdrop-filter", BACKDROP_FILTER_VALUE),
+                ("backdrop-filter", BACKDROP_FILTER_VALUE),
+            ],
+        )
+        .keys(&["--backdrop-opacity", "--opacity"])
+        .bare_kind(BareValue::QuarterPercent),
     );
     r.suggest("backdrop-opacity", vec![Suggest::values(&STEPS_OF_5).keys(&["--backdrop-opacity", "--opacity"])]);
 }
