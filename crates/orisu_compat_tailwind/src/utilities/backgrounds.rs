@@ -2,7 +2,7 @@ use super::{POSITIONS, REPEATS, Stop, arbitrary_type};
 use orisu_ast::{Node, Nodes, SORT_PROPERTY};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer};
-use orisu_registry::utilities::{Cx, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest};
+use orisu_registry::utilities::{Cx, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest, template_nodes};
 
 const INTERPOLATION_MODIFIERS: [&str; 8] = ["oklab", "oklch", "srgb", "hsl", "longer", "shorter", "increasing", "decreasing"];
 
@@ -36,19 +36,17 @@ fn gradient<'a>(cx: &Cx<'a, '_>, position: &'a str, image: &'a str) -> Option<No
     Some(cx.nodes([cx.decl("--tw-gradient-position", position), cx.decl("background-image", image)]))
 }
 
-fn gradient_stop_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-gradient-position", None, None),
-        cx.property("--tw-gradient-from", Some("#0000"), Some("<color>")),
-        cx.property("--tw-gradient-via", Some("#0000"), Some("<color>")),
-        cx.property("--tw-gradient-to", Some("#0000"), Some("<color>")),
-        cx.property("--tw-gradient-stops", None, None),
-        cx.property("--tw-gradient-via-stops", None, None),
-        cx.property("--tw-gradient-from-position", Some("0%"), Some("<length-percentage>")),
-        cx.property("--tw-gradient-via-position", Some("50%"), Some("<length-percentage>")),
-        cx.property("--tw-gradient-to-position", Some("100%"), Some("<length-percentage>")),
-    ])
-}
+const GRADIENT_STOP_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-gradient-position", None, None),
+    ("--tw-gradient-from", Some("#0000"), Some("<color>")),
+    ("--tw-gradient-via", Some("#0000"), Some("<color>")),
+    ("--tw-gradient-to", Some("#0000"), Some("<color>")),
+    ("--tw-gradient-stops", None, None),
+    ("--tw-gradient-via-stops", None, None),
+    ("--tw-gradient-from-position", Some("0%"), Some("<length-percentage>")),
+    ("--tw-gradient-via-position", Some("50%"), Some("<length-percentage>")),
+    ("--tw-gradient-to-position", Some("100%"), Some("<length-percentage>")),
+];
 
 fn resolve_gradient_stop<'a>(cx: &Cx<'a, '_>, candidate: &Candidate<'a>) -> Option<(&'a str, Stop)> {
     let CandidateKind::Functional { value, modifier, .. } = candidate.kind else {
@@ -265,32 +263,36 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.suggest("bg", vec![Suggest::color(&["--background-color", "--color"]), Suggest::default().keys(&["--background-image"])]);
 
     gradient_stop(r, "from", |cx, v, stop| match stop {
-        Stop::Color => Some(cx.nodes([
-            gradient_stop_properties(cx),
-            cx.decl(SORT_PROPERTY, "--tw-gradient-from"),
-            cx.decl("--tw-gradient-from", v),
-            cx.decl("--tw-gradient-stops", GRADIENT_STOPS),
-        ])),
-        Stop::Position => Some(cx.nodes([gradient_stop_properties(cx), cx.decl("--tw-gradient-from-position", v)])),
+        Stop::Color => Some(template_nodes(
+            cx,
+            GRADIENT_STOP_PROPERTIES,
+            &[(SORT_PROPERTY, "--tw-gradient-from"), ("--tw-gradient-from", "{value}"), ("--tw-gradient-stops", GRADIENT_STOPS)],
+            v,
+        )),
+        Stop::Position => Some(template_nodes(cx, GRADIENT_STOP_PROPERTIES, &[("--tw-gradient-from-position", "{value}")], v)),
     });
     r.static_decls("via-none", &[("--tw-gradient-via-stops", "initial")]);
     gradient_stop(r, "via", |cx, v, stop| match stop {
-        Stop::Color => Some(cx.nodes([
-            gradient_stop_properties(cx),
-            cx.decl(SORT_PROPERTY, "--tw-gradient-via"),
-            cx.decl("--tw-gradient-via", v),
-            cx.decl("--tw-gradient-via-stops", GRADIENT_VIA_STOPS),
-            cx.decl("--tw-gradient-stops", "var(--tw-gradient-via-stops)"),
-        ])),
-        Stop::Position => Some(cx.nodes([gradient_stop_properties(cx), cx.decl("--tw-gradient-via-position", v)])),
+        Stop::Color => Some(template_nodes(
+            cx,
+            GRADIENT_STOP_PROPERTIES,
+            &[
+                (SORT_PROPERTY, "--tw-gradient-via"),
+                ("--tw-gradient-via", "{value}"),
+                ("--tw-gradient-via-stops", GRADIENT_VIA_STOPS),
+                ("--tw-gradient-stops", "var(--tw-gradient-via-stops)"),
+            ],
+            v,
+        )),
+        Stop::Position => Some(template_nodes(cx, GRADIENT_STOP_PROPERTIES, &[("--tw-gradient-via-position", "{value}")], v)),
     });
     gradient_stop(r, "to", |cx, v, stop| match stop {
-        Stop::Color => Some(cx.nodes([
-            gradient_stop_properties(cx),
-            cx.decl(SORT_PROPERTY, "--tw-gradient-to"),
-            cx.decl("--tw-gradient-to", v),
-            cx.decl("--tw-gradient-stops", GRADIENT_STOPS),
-        ])),
-        Stop::Position => Some(cx.nodes([gradient_stop_properties(cx), cx.decl("--tw-gradient-to-position", v)])),
+        Stop::Color => Some(template_nodes(
+            cx,
+            GRADIENT_STOP_PROPERTIES,
+            &[(SORT_PROPERTY, "--tw-gradient-to"), ("--tw-gradient-to", "{value}"), ("--tw-gradient-stops", GRADIENT_STOPS)],
+            v,
+        )),
+        Stop::Position => Some(template_nodes(cx, GRADIENT_STOP_PROPERTIES, &[("--tw-gradient-to-position", "{value}")], v)),
     });
 }
