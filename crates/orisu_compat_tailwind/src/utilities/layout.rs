@@ -1,51 +1,36 @@
-use super::{FRAC, NEG, NEG_FRAC, PLAIN, bare_deg, bare_integer, bare_percent, bare_strict_integer_repeat, spacing_bare};
+use super::{FRAC, NEG, NEG_FRAC, PLAIN};
 use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::compare::{Direction, compare_breakpoints, dimension};
 use orisu_parser::infer::{DataType, infer_data_type, is_length, is_multiple_of_quarter, is_positive_integer};
 use orisu_parser::segment::segment;
-use orisu_registry::utilities::{Cx, DefaultValue, Functional, ONE_TO_12, ONE_TO_13, Registrar, Suggest};
+use orisu_registry::utilities::{BareValue, Cx, DefaultValue, Functional, ONE_TO_12, ONE_TO_13, Registrar, Suggest, template_nodes};
 
-fn translate_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-translate-x", Some("0"), None),
-        cx.property("--tw-translate-y", Some("0"), None),
-        cx.property("--tw-translate-z", Some("0"), None),
-    ])
-}
+const TRANSLATE_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] =
+    &[("--tw-translate-x", Some("0"), None), ("--tw-translate-y", Some("0"), None), ("--tw-translate-z", Some("0"), None)];
+
+const SCALE_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] =
+    &[("--tw-scale-x", Some("1"), None), ("--tw-scale-y", Some("1"), None), ("--tw-scale-z", Some("1"), None)];
 
 fn scale_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-scale-x", Some("1"), None),
-        cx.property("--tw-scale-y", Some("1"), None),
-        cx.property("--tw-scale-z", Some("1"), None),
-    ])
+    template_nodes(cx, SCALE_PROPERTIES, &[], "").into_iter().next().unwrap()
 }
 
-fn transform_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-rotate-x", None, None),
-        cx.property("--tw-rotate-y", None, None),
-        cx.property("--tw-rotate-z", None, None),
-        cx.property("--tw-skew-x", None, None),
-        cx.property("--tw-skew-y", None, None),
-    ])
-}
+const TRANSFORM_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-rotate-x", None, None),
+    ("--tw-rotate-y", None, None),
+    ("--tw-rotate-z", None, None),
+    ("--tw-skew-x", None, None),
+    ("--tw-skew-y", None, None),
+];
 
-fn touch_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([cx.property("--tw-pan-x", None, None), cx.property("--tw-pan-y", None, None), cx.property("--tw-pinch-zoom", None, None)])
-}
+const TOUCH_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] =
+    &[("--tw-pan-x", None, None), ("--tw-pan-y", None, None), ("--tw-pinch-zoom", None, None)];
 
-fn snap_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([cx.property("--tw-scroll-snap-strictness", Some("proximity"), Some("*"))])
-}
+const SNAP_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[("--tw-scroll-snap-strictness", Some("proximity"), Some("*"))];
 
-fn border_spacing_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-border-spacing-x", Some("0"), Some("<length>")),
-        cx.property("--tw-border-spacing-y", Some("0"), Some("<length>")),
-    ])
-}
+const BORDER_SPACING_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] =
+    &[("--tw-border-spacing-x", Some("0"), Some("<length>")), ("--tw-border-spacing-y", Some("0"), Some("<length>"))];
 
 const TRANSFORM_VALUE: &str = "var(--tw-rotate-x, ) var(--tw-rotate-y, ) var(--tw-rotate-z, ) var(--tw-skew-x, ) var(--tw-skew-y, )";
 
@@ -117,7 +102,11 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "z",
-        Functional::decl("z-index").negative().bare(bare_integer).keys(&["--z-index"]).statics(&[("auto", &[("z-index", "auto")])]),
+        Functional::decl("z-index")
+            .negative()
+            .bare_kind(BareValue::Integer)
+            .keys(&["--z-index"])
+            .statics(&[("auto", &[("z-index", "auto")])]),
     );
     r.suggest("z", vec![Suggest::values(&["0", "10", "20", "30", "40", "50"]).negative(true).keys(&["--z-index"])]);
 
@@ -125,7 +114,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         "order",
         Functional::decl("order")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--order"])
             .statics(&[("first", &[("order", "-9999")]), ("last", &[("order", "9999")])]),
     );
@@ -135,21 +124,21 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         "col",
         Functional::decl("grid-column")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--grid-column"])
             .statics(&[("auto", &[("grid-column", "auto")])]),
     );
     r.functional(
         "col-span",
-        Functional::new(|cx, v, _| cx.one("grid-column", cx.cat(&["span ", v, " / span ", v])))
-            .bare(bare_integer)
+        Functional::template(&[], &[("grid-column", "span {value} / span {value}")])
+            .bare_kind(BareValue::Integer)
             .statics(&[("full", &[("grid-column", "1 / -1")])]),
     );
     r.functional(
         "col-start",
         Functional::decl("grid-column-start")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--grid-column-start"])
             .statics(&[("auto", &[("grid-column-start", "auto")])]),
     );
@@ -157,7 +146,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         "col-end",
         Functional::decl("grid-column-end")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--grid-column-end"])
             .statics(&[("auto", &[("grid-column-end", "auto")])]),
     );
@@ -167,19 +156,23 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "row",
-        Functional::decl("grid-row").negative().bare(bare_integer).keys(&["--grid-row"]).statics(&[("auto", &[("grid-row", "auto")])]),
+        Functional::decl("grid-row")
+            .negative()
+            .bare_kind(BareValue::Integer)
+            .keys(&["--grid-row"])
+            .statics(&[("auto", &[("grid-row", "auto")])]),
     );
     r.functional(
         "row-span",
-        Functional::new(|cx, v, _| cx.one("grid-row", cx.cat(&["span ", v, " / span ", v])))
-            .bare(bare_integer)
+        Functional::template(&[], &[("grid-row", "span {value} / span {value}")])
+            .bare_kind(BareValue::Integer)
             .statics(&[("full", &[("grid-row", "1 / -1")])]),
     );
     r.functional(
         "row-start",
         Functional::decl("grid-row-start")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--grid-row-start"])
             .statics(&[("auto", &[("grid-row-start", "auto")])]),
     );
@@ -187,7 +180,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         "row-end",
         Functional::decl("grid-row-end")
             .negative()
-            .bare(bare_integer)
+            .bare_kind(BareValue::Integer)
             .keys(&["--grid-row-end"])
             .statics(&[("auto", &[("grid-row-end", "auto")])]),
     );
@@ -238,7 +231,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             ]))
         })
         .keys(&["--line-clamp"])
-        .bare(bare_integer)
+        .bare_kind(BareValue::Integer)
         .statics(&[(
             "none",
             &[("overflow", "visible"), ("display", "block"), ("-webkit-box-orient", "horizontal"), ("-webkit-line-clamp", "unset")],
@@ -428,8 +421,8 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     });
     r.suggest("flex", vec![Suggest::default().fractions(true), Suggest::values(&ONE_TO_12)]);
 
-    r.functional("shrink", Functional::decl("flex-shrink").default_value(DefaultValue::Value("1")).bare(bare_integer));
-    r.functional("grow", Functional::decl("flex-grow").default_value(DefaultValue::Value("1")).bare(bare_integer));
+    r.functional("shrink", Functional::decl("flex-shrink").default_value(DefaultValue::Value("1")).bare_kind(BareValue::Integer));
+    r.functional("grow", Functional::decl("flex-grow").default_value(DefaultValue::Value("1")).bare_kind(BareValue::Integer));
     r.suggest("shrink", vec![Suggest::values(&["0"]).default_value(true)]);
     r.suggest("grow", vec![Suggest::values(&["0"]).default_value(true)]);
 
@@ -445,20 +438,30 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_decls("border-separate", &[("border-collapse", "separate")]);
 
     const BORDER_SPACING: &str = "var(--tw-border-spacing-x) var(--tw-border-spacing-y)";
-    r.spacing("border-spacing", &["--border-spacing", "--spacing"], PLAIN, |cx, v| {
-        Some(cx.nodes([
-            border_spacing_properties(cx),
-            cx.decl("--tw-border-spacing-x", v),
-            cx.decl("--tw-border-spacing-y", v),
-            cx.decl("border-spacing", BORDER_SPACING),
-        ]))
-    });
-    r.spacing("border-spacing-x", &["--border-spacing", "--spacing"], PLAIN, |cx, v| {
-        Some(cx.nodes([border_spacing_properties(cx), cx.decl("--tw-border-spacing-x", v), cx.decl("border-spacing", BORDER_SPACING)]))
-    });
-    r.spacing("border-spacing-y", &["--border-spacing", "--spacing"], PLAIN, |cx, v| {
-        Some(cx.nodes([border_spacing_properties(cx), cx.decl("--tw-border-spacing-y", v), cx.decl("border-spacing", BORDER_SPACING)]))
-    });
+    r.spacing_template(
+        "border-spacing",
+        &["--border-spacing", "--spacing"],
+        PLAIN,
+        BORDER_SPACING_PROPERTIES,
+        &[("--tw-border-spacing-x", "{value}"), ("--tw-border-spacing-y", "{value}"), ("border-spacing", BORDER_SPACING)],
+        |desc| desc,
+    );
+    r.spacing_template(
+        "border-spacing-x",
+        &["--border-spacing", "--spacing"],
+        PLAIN,
+        BORDER_SPACING_PROPERTIES,
+        &[("--tw-border-spacing-x", "{value}"), ("border-spacing", BORDER_SPACING)],
+        |desc| desc,
+    );
+    r.spacing_template(
+        "border-spacing-y",
+        &["--border-spacing", "--spacing"],
+        PLAIN,
+        BORDER_SPACING_PROPERTIES,
+        &[("--tw-border-spacing-y", "{value}"), ("border-spacing", BORDER_SPACING)],
+        |desc| desc,
+    );
 
     for (name, property) in [("origin", "transform-origin"), ("perspective-origin", "perspective-origin")] {
         let keys = r.keys(&[&format!("--{property}")]);
@@ -480,46 +483,42 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     const TRANSLATE: &str = "var(--tw-translate-x) var(--tw-translate-y)";
     const TRANSLATE_3D: &str = "var(--tw-translate-x) var(--tw-translate-y) var(--tw-translate-z)";
     r.static_decls("translate-none", &[("translate", "none")]);
-    r.static_fn("-translate-full", |cx, _| {
-        Some(cx.nodes([
-            translate_properties(cx),
-            cx.decl("--tw-translate-x", "-100%"),
-            cx.decl("--tw-translate-y", "-100%"),
-            cx.decl("translate", TRANSLATE),
-        ]))
-    });
-    r.static_fn("translate-full", |cx, _| {
-        Some(cx.nodes([
-            translate_properties(cx),
-            cx.decl("--tw-translate-x", "100%"),
-            cx.decl("--tw-translate-y", "100%"),
-            cx.decl("translate", TRANSLATE),
-        ]))
-    });
-    r.spacing("translate", &["--translate", "--spacing"], NEG_FRAC, |cx, v| {
-        Some(cx.nodes([
-            translate_properties(cx),
-            cx.decl("--tw-translate-x", v),
-            cx.decl("--tw-translate-y", v),
-            cx.decl("translate", TRANSLATE),
-        ]))
-    });
+    r.static_template(
+        "-translate-full",
+        TRANSLATE_PROPERTIES,
+        &[("--tw-translate-x", "-100%"), ("--tw-translate-y", "-100%"), ("translate", TRANSLATE)],
+    );
+    r.static_template(
+        "translate-full",
+        TRANSLATE_PROPERTIES,
+        &[("--tw-translate-x", "100%"), ("--tw-translate-y", "100%"), ("translate", TRANSLATE)],
+    );
+    r.spacing_template(
+        "translate",
+        &["--translate", "--spacing"],
+        NEG_FRAC,
+        TRANSLATE_PROPERTIES,
+        &[("--tw-translate-x", "{value}"), ("--tw-translate-y", "{value}"), ("translate", TRANSLATE)],
+        |desc| desc,
+    );
     for axis in ["x", "y"] {
         let property = r.cat(&["--tw-translate-", axis]);
-        r.static_fn(&format!("-translate-{axis}-full"), move |cx, _| {
-            Some(cx.nodes([translate_properties(cx), cx.decl(property, "-100%"), cx.decl("translate", TRANSLATE)]))
-        });
-        r.static_fn(&format!("translate-{axis}-full"), move |cx, _| {
-            Some(cx.nodes([translate_properties(cx), cx.decl(property, "100%"), cx.decl("translate", TRANSLATE)]))
-        });
-        r.spacing(&format!("translate-{axis}"), &["--translate", "--spacing"], NEG_FRAC, move |cx, v| {
-            Some(cx.nodes([translate_properties(cx), cx.decl(property, v), cx.decl("translate", TRANSLATE)]))
-        });
+        let neg_decls = r.decls(&[(property, "-100%"), ("translate", TRANSLATE)]);
+        r.static_template(&format!("-translate-{axis}-full"), TRANSLATE_PROPERTIES, neg_decls);
+        let pos_decls = r.decls(&[(property, "100%"), ("translate", TRANSLATE)]);
+        r.static_template(&format!("translate-{axis}-full"), TRANSLATE_PROPERTIES, pos_decls);
+        let decls = r.decls(&[(property, "{value}"), ("translate", TRANSLATE)]);
+        r.spacing_template(&format!("translate-{axis}"), &["--translate", "--spacing"], NEG_FRAC, TRANSLATE_PROPERTIES, decls, |desc| desc);
     }
-    r.spacing("translate-z", &["--translate", "--spacing"], NEG, |cx, v| {
-        Some(cx.nodes([translate_properties(cx), cx.decl("--tw-translate-z", v), cx.decl("translate", TRANSLATE_3D)]))
-    });
-    r.static_fn("translate-3d", |cx, _| Some(cx.nodes([translate_properties(cx), cx.decl("translate", TRANSLATE_3D)])));
+    r.spacing_template(
+        "translate-z",
+        &["--translate", "--spacing"],
+        NEG,
+        TRANSLATE_PROPERTIES,
+        &[("--tw-translate-z", "{value}"), ("translate", TRANSLATE_3D)],
+        |desc| desc,
+    );
+    r.static_template("translate-3d", TRANSLATE_PROPERTIES, &[("translate", TRANSLATE_3D)]);
 
     r.static_decls("scale-none", &[("scale", "none")]);
     for negative in [true, false] {
@@ -558,18 +557,11 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         let scale =
             if axis == "z" { "var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z)" } else { "var(--tw-scale-x) var(--tw-scale-y)" };
         let name = format!("scale-{axis}");
-        r.functional(
-            &name,
-            Functional::new(move |cx, v, _| Some(cx.nodes([scale_properties(cx), cx.decl(property, v), cx.decl("scale", scale)])))
-                .negative()
-                .keys(&["--scale"])
-                .bare(bare_percent),
-        );
+        let decls = r.decls(&[(property, "{value}"), ("scale", scale)]);
+        r.functional(&name, Functional::template(SCALE_PROPERTIES, decls).negative().keys(&["--scale"]).bare_kind(BareValue::Percent));
         r.suggest(&name, vec![Suggest::values(&SCALE_VALUES).negative(true).keys(&["--scale"])]);
     }
-    r.static_fn("scale-3d", |cx, _| {
-        Some(cx.nodes([scale_properties(cx), cx.decl("scale", "var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z)")]))
-    });
+    r.static_template("scale-3d", SCALE_PROPERTIES, &[("scale", "var(--tw-scale-x) var(--tw-scale-y) var(--tw-scale-z)")]);
 
     r.static_decls("rotate-none", &[("rotate", "none")]);
     for negative in [true, false] {
@@ -610,84 +602,48 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         let property = r.cat(&["--tw-rotate-", axis]);
         let func = r.cat(&["rotate", upper, "("]);
         let name = format!("rotate-{axis}");
-        r.functional(
-            &name,
-            Functional::new(move |cx, v, _| {
-                Some(cx.nodes([
-                    transform_properties(cx),
-                    cx.decl(property, cx.cat(&[func, v, ")"])),
-                    cx.decl("transform", TRANSFORM_VALUE),
-                ]))
-            })
-            .negative()
-            .keys(&["--rotate"])
-            .bare(bare_deg),
-        );
+        let wrapped = r.cat(&[func, "{value})"]);
+        let decls = r.decls(&[(property, wrapped), ("transform", TRANSFORM_VALUE)]);
+        r.functional(&name, Functional::template(TRANSFORM_PROPERTIES, decls).negative().keys(&["--rotate"]).bare_kind(BareValue::Deg));
         r.suggest(&name, vec![Suggest::values(&ROTATE_VALUES).negative(true).keys(&["--rotate"])]);
     }
     r.functional(
         "skew",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                transform_properties(cx),
-                cx.decl("--tw-skew-x", cx.cat(&["skewX(", v, ")"])),
-                cx.decl("--tw-skew-y", cx.cat(&["skewY(", v, ")"])),
-                cx.decl("transform", TRANSFORM_VALUE),
-            ]))
-        })
+        Functional::template(
+            TRANSFORM_PROPERTIES,
+            &[("--tw-skew-x", "skewX({value})"), ("--tw-skew-y", "skewY({value})"), ("transform", TRANSFORM_VALUE)],
+        )
         .negative()
         .keys(&["--skew"])
-        .bare(bare_deg),
+        .bare_kind(BareValue::Deg),
     );
     r.functional(
         "skew-x",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                transform_properties(cx),
-                cx.decl("--tw-skew-x", cx.cat(&["skewX(", v, ")"])),
-                cx.decl("transform", TRANSFORM_VALUE),
-            ]))
-        })
-        .negative()
-        .keys(&["--skew"])
-        .bare(bare_deg),
+        Functional::template(TRANSFORM_PROPERTIES, &[("--tw-skew-x", "skewX({value})"), ("transform", TRANSFORM_VALUE)])
+            .negative()
+            .keys(&["--skew"])
+            .bare_kind(BareValue::Deg),
     );
     r.functional(
         "skew-y",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                transform_properties(cx),
-                cx.decl("--tw-skew-y", cx.cat(&["skewY(", v, ")"])),
-                cx.decl("transform", TRANSFORM_VALUE),
-            ]))
-        })
-        .negative()
-        .keys(&["--skew"])
-        .bare(bare_deg),
+        Functional::template(TRANSFORM_PROPERTIES, &[("--tw-skew-y", "skewY({value})"), ("transform", TRANSFORM_VALUE)])
+            .negative()
+            .keys(&["--skew"])
+            .bare_kind(BareValue::Deg),
     );
     for name in ["skew", "skew-x", "skew-y"] {
         r.suggest(name, vec![Suggest::values(&["0", "1", "2", "3", "6", "12"]).negative(true).keys(&["--skew"])]);
     }
-    r.functional_fn("transform", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        if modifier.is_some() {
-            return None;
-        }
-        let value = match value {
-            None => TRANSFORM_VALUE,
-            Some(UtilityValue::Arbitrary { value, .. }) => value,
-            Some(UtilityValue::Named { .. }) => return None,
-        };
-        Some(cx.nodes([transform_properties(cx), cx.decl("transform", value)]))
-    });
+    r.functional(
+        "transform",
+        Functional::template(TRANSFORM_PROPERTIES, &[("transform", "{value}")]).default_value(DefaultValue::Value(TRANSFORM_VALUE)),
+    );
     r.suggest("transform", vec![Suggest::default().default_value(true)]);
     r.static_decls("transform-cpu", &[("transform", TRANSFORM_VALUE)]);
     r.static_decls("transform-gpu", &[("transform", &format!("translateZ(0) {TRANSFORM_VALUE}"))]);
     r.static_decls("transform-none", &[("transform", "none")]);
 
-    r.functional("zoom", Functional::decl("zoom").bare(bare_percent));
+    r.functional("zoom", Functional::decl("zoom").bare_kind(BareValue::Percent));
     r.suggest("zoom", vec![Suggest::values(&["50", "75", "90", "95", "100", "105", "110", "125", "150", "200"])]);
 
     r.static_decls("transform-flat", &[("transform-style", "flat")]);
@@ -749,14 +705,11 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     for (property, values) in [("--tw-pan-x", ["x", "left", "right"]), ("--tw-pan-y", ["y", "up", "down"])] {
         for value in values {
             let pan = r.cat(&["pan-", value]);
-            r.static_fn(&format!("touch-pan-{value}"), move |cx, _| {
-                Some(cx.nodes([touch_properties(cx), cx.decl(property, pan), cx.decl("touch-action", TOUCH)]))
-            });
+            let decls = r.decls(&[(property, pan), ("touch-action", TOUCH)]);
+            r.static_template(&format!("touch-pan-{value}"), TOUCH_PROPERTIES, decls);
         }
     }
-    r.static_fn("touch-pinch-zoom", |cx, _| {
-        Some(cx.nodes([touch_properties(cx), cx.decl("--tw-pinch-zoom", "pinch-zoom"), cx.decl("touch-action", TOUCH)]))
-    });
+    r.static_template("touch-pinch-zoom", TOUCH_PROPERTIES, &[("--tw-pinch-zoom", "pinch-zoom"), ("touch-action", TOUCH)]);
 
     for value in ["none", "text", "all", "auto"] {
         r.static_decls(&format!("select-{value}"), &[("-webkit-user-select", value), ("user-select", value)]);
@@ -769,10 +722,11 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_decls("snap-none", &[("scroll-snap-type", "none")]);
     for value in ["x", "y", "both"] {
         let snap = r.cat(&[value, " var(--tw-scroll-snap-strictness)"]);
-        r.static_fn(&format!("snap-{value}"), move |cx, _| Some(cx.nodes([snap_properties(cx), cx.decl("scroll-snap-type", snap)])));
+        let decls = r.decls(&[("scroll-snap-type", snap)]);
+        r.static_template(&format!("snap-{value}"), SNAP_PROPERTIES, decls);
     }
-    r.static_fn("snap-mandatory", |cx, _| Some(cx.nodes([snap_properties(cx), cx.decl("--tw-scroll-snap-strictness", "mandatory")])));
-    r.static_fn("snap-proximity", |cx, _| Some(cx.nodes([snap_properties(cx), cx.decl("--tw-scroll-snap-strictness", "proximity")])));
+    r.static_template("snap-mandatory", SNAP_PROPERTIES, &[("--tw-scroll-snap-strictness", "mandatory")]);
+    r.static_template("snap-proximity", SNAP_PROPERTIES, &[("--tw-scroll-snap-strictness", "proximity")]);
     r.static_decls("snap-align-none", &[("scroll-snap-align", "none")]);
     r.static_decls("snap-start", &[("scroll-snap-align", "start")]);
     r.static_decls("snap-end", &[("scroll-snap-align", "end")]);
@@ -837,7 +791,10 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "columns",
-        Functional::decl("columns").keys(&["--columns", "--container"]).bare(bare_integer).statics(&[("auto", &[("columns", "auto")])]),
+        Functional::decl("columns")
+            .keys(&["--columns", "--container"])
+            .bare_kind(BareValue::Integer)
+            .statics(&[("auto", &[("columns", "auto")])]),
     );
     r.suggest("columns", vec![Suggest::values(&ONE_TO_12).keys(&["--columns", "--container"])]);
 
@@ -865,12 +822,12 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             ("max", &[(property, "max-content")]),
             ("fr", &[(property, "minmax(0, 1fr)")]),
         ]);
-        r.functional(name, Functional::decl(property).keys(keys).bare(spacing_bare).statics(statics));
+        r.functional(name, Functional::decl(property).keys(keys).bare_kind(BareValue::Spacing).statics(statics));
     }
     for (name, property) in [("grid-cols", "grid-template-columns"), ("grid-rows", "grid-template-rows")] {
         let keys = r.keys(&[&format!("--{property}")]);
         let statics = r.statics(&[("none", &[(property, "none")]), ("subgrid", &[(property, "subgrid")])]);
-        r.functional(name, Functional::decl(property).keys(keys).bare(bare_strict_integer_repeat).statics(statics));
+        r.functional(name, Functional::decl(property).keys(keys).bare_kind(BareValue::Repeat).statics(statics));
         r.suggest(name, vec![Suggest::values(&ONE_TO_12).keys(keys)]);
     }
 
@@ -1001,8 +958,8 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     }
 
     r.static_decls("accent-auto", &[("accent-color", "auto")]);
-    r.color("accent", &["--accent-color", "--color"], |cx, v| cx.one("accent-color", v));
-    r.color("caret", &["--caret-color", "--color"], |cx, v| cx.one("caret-color", v));
+    r.color_decl("accent", &["--accent-color", "--color"], "accent-color");
+    r.color_decl("caret", &["--caret-color", "--color"], "caret-color");
     r.color("divide", &["--divide-color", "--border-color", "--color"], |cx, v| {
         Some(cx.nodes([Node::Rule {
             selector: ":where(& > :not(:last-child))",
@@ -1086,7 +1043,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     for value in ["normal", "nowrap", "pre", "pre-line", "pre-wrap", "break-spaces"] {
         r.static_decls(&format!("whitespace-{value}"), &[("white-space", value)]);
     }
-    r.functional("tab", Functional::decl("tab-size").bare(bare_integer));
+    r.functional("tab", Functional::decl("tab-size").bare_kind(BareValue::Integer));
     r.suggest("tab", vec![Suggest::values(&["2", "4", "8"])]);
     for value in ["wrap", "nowrap", "balance", "pretty"] {
         r.static_decls(&format!("text-{value}"), &[("text-wrap", value)]);
@@ -1118,12 +1075,9 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         let none: std::vec::Vec<(&str, &str)> = properties.iter().map(|p| (*p, "0")).collect();
         let full: std::vec::Vec<(&str, &str)> = properties.iter().map(|p| (*p, "calc(infinity * 1px)")).collect();
         let statics = r.statics(&[("none", &none), ("full", &full)]);
-        r.functional(
-            root,
-            Functional::new(move |cx, v, _| Some(orisu_allocator::Vec::from_iter_in(properties.iter().map(|p| cx.decl(p, v)), cx.alloc)))
-                .keys(&["--radius"])
-                .statics(statics),
-        );
+        let decls: std::vec::Vec<(&str, &str)> = properties.iter().map(|p| (*p, "{value}")).collect();
+        let decls = r.decls(&decls);
+        r.functional(root, Functional::template(&[], decls).keys(&["--radius"]).statics(statics));
     }
 
     for style in ["solid", "dashed", "dotted", "double", "hidden", "none"] {

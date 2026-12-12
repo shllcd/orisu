@@ -12,7 +12,7 @@ mod typography;
 
 use orisu_allocator::{Allocator, ArenaString};
 use orisu_ast::{Node, Nodes};
-use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer, is_strict_positive_integer};
+use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer};
 use orisu_parser::segment::segment;
 use orisu_parser::shadow::replace_shadow_colors;
 use orisu_registry::utilities::{Cx, Named, Registrar, Spacing, Utilities};
@@ -28,26 +28,6 @@ pub(super) fn register<'a>(utilities: &mut Utilities<'a>, theme: &Theme<'a>, all
     filters::register(&mut r);
     transitions::register(&mut r);
     text::register(&mut r);
-}
-
-fn bare_integer<'a>(_: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    is_positive_integer(n.value).then_some(n.value)
-}
-
-fn bare_percent<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    is_positive_integer(n.value).then(|| cx.cat(&[n.value, "%"]))
-}
-
-fn bare_deg<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    is_positive_integer(n.value).then(|| cx.cat(&[n.value, "deg"]))
-}
-
-fn bare_strict_integer_repeat<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    is_strict_positive_integer(n.value).then(|| cx.cat(&["repeat(", n.value, ", minmax(0, 1fr))"]))
-}
-
-fn spacing_bare<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    cx.spacing(n.value, false)
 }
 
 const NEG: Spacing = Spacing { supports_negative: true, supports_fractions: false };

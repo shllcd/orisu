@@ -9,7 +9,9 @@ use indexmap::IndexMap;
 use orisu_allocator::{AllocExt, Allocator, Vec};
 use orisu_ast::{Node, Nodes, clone_in};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
-use orisu_parser::infer::{DataType, format_js_number, infer_data_type, is_multiple_of_quarter, is_positive_integer, js_number};
+use orisu_parser::infer::{
+    DataType, format_js_number, infer_data_type, is_multiple_of_quarter, is_positive_integer, is_strict_positive_integer, js_number,
+};
 use orisu_parser::math::add_whitespace_around_math_operators;
 use orisu_parser::segment::segment;
 use orisu_theme::{Inline, Theme};
@@ -449,6 +451,7 @@ pub enum BareValue {
     Px,
     Ms,
     Spacing,
+    Repeat,
 }
 
 fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<&'a str> {
@@ -460,6 +463,7 @@ fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<
         BareValue::Px => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "px"])),
         BareValue::Ms => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "ms"])),
         BareValue::Spacing => cx.spacing(named.value, false),
+        BareValue::Repeat => is_strict_positive_integer(named.value).then(|| cx.cat(&["repeat(", named.value, ", minmax(0, 1fr))"])),
     }
 }
 
