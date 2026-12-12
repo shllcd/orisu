@@ -1,9 +1,9 @@
 use super::{arbitrary_type, bare_px, push_alpha_replaced_shadow};
-use crate::utilities::{Cx, Functional, Registrar, STEPS_OF_5, Suggest};
 use orisu_allocator::Vec;
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_multiple_of_quarter, is_positive_integer};
+use orisu_registry::utilities::{Cx, Functional, Registrar, STEPS_OF_5, Suggest};
 
 const BOX_SHADOW_VALUE: &str =
     "var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow)";

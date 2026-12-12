@@ -1,9 +1,9 @@
 use super::{arbitrary_type, bare_px};
-use crate::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
 use orisu_allocator::Vec;
 use orisu_ast::Node;
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer};
+use orisu_registry::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
 
 const NOT_LAST_CHILD: &str = ":where(& > :not(:last-child))";
 

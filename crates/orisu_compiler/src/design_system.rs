@@ -10,8 +10,8 @@ use orisu_allocator::{AllocExt, Allocator};
 use orisu_ast::{Nodes, to_css};
 use orisu_candidate::{self, Candidate, CandidateKind, Registry, Variant, VariantKind};
 use orisu_optimizer::{optimize_ast, polyfills};
-use orisu_registry::utilities::{self, Cx, Declared, Utilities, UtilityKind};
-use orisu_registry::variants::{self, Variants};
+use orisu_registry::utilities::{Cx, Declared, Utilities, UtilityKind};
+use orisu_registry::variants::Variants;
 use orisu_theme::{Inline, Theme, UsedVars};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use std::ops::Deref;
@@ -38,10 +38,9 @@ const _: () = {
 impl<'a> DesignSystem<'a> {
     pub fn new(alloc: &'a Allocator, theme: Theme<'a>, extension: ExtensionRef<'a>) -> Self {
         let mut utilities = Utilities::default();
-        utilities::register_builtin(&mut utilities, &theme, alloc);
         extension.register_utilities(&mut utilities, &theme, alloc);
         let mut variants = Variants::default();
-        variants::register_builtin(&mut variants, &theme, alloc);
+        extension.register_variants(&mut variants, &theme, alloc);
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         Self { theme, utilities, variants, invalid_candidates: FxHashSet::default(), important: false, attributify: None, extension, id }

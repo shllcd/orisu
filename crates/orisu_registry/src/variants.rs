@@ -9,9 +9,7 @@ use orisu_ast::parse_at_rule;
 use orisu_ast::{Builder, Ctx, Node, Nodes, Scope, Source, Walk, clone_in, walk, walk_mut, walk_scoped};
 use orisu_candidate::Registry;
 use orisu_candidate::{Variant, VariantKind, VariantValue};
-use orisu_parser::attribute_selector::is_valid_attribute_selector;
 use orisu_parser::compare::{Direction, compare_breakpoints};
-use orisu_parser::infer::is_positive_integer;
 use orisu_parser::segment::segment;
 use orisu_parser::value::{self as value_parser, ValueNode};
 use orisu_theme::Theme;
@@ -149,8 +147,12 @@ impl<'a> Variants<'a> {
         self.set(name, VariantKind::Static, Apply::Fn(Box::new(apply)), Compounds::NEVER, compounds);
     }
 
-    pub(crate) fn static_data(&mut self, name: &'a str, compounds: Compounds, apply: Apply<'a>) {
+    pub fn static_data(&mut self, name: &'a str, compounds: Compounds, apply: Apply<'a>) {
         self.set(name, VariantKind::Static, apply, Compounds::NEVER, compounds);
+    }
+
+    pub fn static_selectors(&mut self, alloc: &'a Allocator, name: &'a str, selectors: &[&'a str]) {
+        static_variant(self, alloc, name, selectors);
     }
 
     pub fn functional(
@@ -374,7 +376,7 @@ fn body<'n, 'a>(node: &'n mut Node<'a>) -> Option<&'n mut Nodes<'a>> {
 }
 
 #[inline]
-fn replace_body<'a>(node: &mut Node<'a>, alloc: &'a Allocator, f: impl FnOnce(Nodes<'a>) -> Nodes<'a>) -> Option<()> {
+pub fn replace_body<'a>(node: &mut Node<'a>, alloc: &'a Allocator, f: impl FnOnce(Nodes<'a>) -> Nodes<'a>) -> Option<()> {
     let nodes = body(node)?;
     let old = std::mem::replace(nodes, Vec::new_in(alloc));
     *nodes = f(old);
@@ -562,13 +564,7 @@ fn static_variant<'a>(v: &mut Variants<'a>, alloc: &'a Allocator, name: &'a str,
     static_variant_with(v, alloc, name, selectors, compounds_for_selectors(selectors.iter().copied()));
 }
 
-pub(crate) fn static_variant_with<'a>(
-    v: &mut Variants<'a>,
-    alloc: &'a Allocator,
-    name: &'a str,
-    selectors: &[&'a str],
-    compounds: Compounds,
-) {
+pub fn static_variant_with<'a>(v: &mut Variants<'a>, alloc: &'a Allocator, name: &'a str, selectors: &[&'a str], compounds: Compounds) {
     let wrappers = alloc.alloc_slice_fill_iter(selectors.iter().map(|s| Wrapper::parse(s, alloc)));
     v.static_data(name, compounds, Apply::Wrap(wrappers));
 }
@@ -718,22 +714,41 @@ fn rewrite_rules<'a>(node: &mut Node<'a>, inside_rule: bool, f: &mut impl FnMut(
     Some(applied)
 }
 
-fn rewrite_variant<'a>(node: &mut Node<'a>, mut f: impl FnMut(&'a str) -> &'a str) -> Option<()> {
+pub fn rewrite_variant<'a>(node: &mut Node<'a>, mut f: impl FnMut(&'a str) -> &'a str) -> Option<()> {
     rewrite_rules(node, false, &mut f)?.then_some(())
 }
 
-fn is_relative(variant: &Variant<'_>) -> bool {
+pub fn negate_variant<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, variant: &Variant<'a>) -> Option<()> {
+    if is_relative(variant) || compound_modifier(variant).is_some() {
+        return None;
+    }
+    let mut negate = Negate { alloc: cx.alloc, root: &*node, replacement: None, did_apply: false, stopped: false };
+    negate.visit(negate.root, &mut SmallVec::new());
+    let did_apply = negate.did_apply;
+    if let Some(replacement) = negate.replacement {
+        *node = replacement;
+    }
+    if let Node::Rule { selector: "&", nodes } = node
+        && nodes.len() == 1
+        && let Some(child) = nodes.pop()
+    {
+        *node = child;
+    }
+    did_apply.then_some(())
+}
+
+pub fn is_relative(variant: &Variant<'_>) -> bool {
     matches!(variant, Variant::Compound { variant: Variant::Arbitrary { relative: true, .. }, .. })
 }
 
-fn compound_modifier<'a>(variant: &Variant<'a>) -> Option<&'a str> {
+pub fn compound_modifier<'a>(variant: &Variant<'a>) -> Option<&'a str> {
     match *variant {
         Variant::Compound { modifier, .. } | Variant::Functional { modifier, .. } => modifier.map(|m| m.value()),
         _ => None,
     }
 }
 
-fn quote_attribute_value<'a>(alloc: &'a Allocator, input: &'a str) -> &'a str {
+pub fn quote_attribute_value<'a>(alloc: &'a Allocator, input: &'a str) -> &'a str {
     if !input.contains('=') {
         return input;
     }
@@ -751,7 +766,7 @@ fn quote_attribute_value<'a>(alloc: &'a Allocator, input: &'a str) -> &'a str {
     alloc.concat(&[attribute, "=\"", value, "\""])
 }
 
-fn functional_value<'a>(variant: &Variant<'a>) -> Option<(VariantValue<'a>, bool)> {
+pub fn functional_value<'a>(variant: &Variant<'a>) -> Option<(VariantValue<'a>, bool)> {
     match *variant {
         Variant::Functional { value: Some(value), modifier, .. } => Some((value, modifier.is_some())),
         _ => None,
@@ -762,7 +777,7 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn is_supports_function(value: &str) -> bool {
+pub fn is_supports_function(value: &str) -> bool {
     let b = value.as_bytes();
     let mut i = b.iter().take_while(|&&c| is_word_byte(c) || c == b'-').count();
     while b.get(i).is_some_and(u8::is_ascii_whitespace) {
@@ -771,7 +786,7 @@ fn is_supports_function(value: &str) -> bool {
     b.get(i) == Some(&b'(')
 }
 
-fn space_logical_operators<'a>(alloc: &'a Allocator, value: &'a str) -> &'a str {
+pub fn space_logical_operators<'a>(alloc: &'a Allocator, value: &'a str) -> &'a str {
     fn space<'a>(nodes: &mut [ValueNode<'a>]) -> bool {
         let mut changed = false;
         for node in nodes {
@@ -791,29 +806,9 @@ fn space_logical_operators<'a>(alloc: &'a Allocator, value: &'a str) -> &'a str 
     if space(&mut ast) { alloc.str(&value_parser::to_string(&ast)) } else { value }
 }
 
-fn breakpoint<'a>(theme: &Theme<'a>, variant: &Variant<'a>) -> Option<&'a str> {
-    let value = match *variant {
-        Variant::Static { root } => return theme.resolve_value(Some(root), &["--breakpoint"]),
-        Variant::Functional { value: Some(_), modifier: Some(_), .. } => return None,
-        Variant::Functional { value: Some(VariantValue::Arbitrary(v)), .. } => Some(v),
-        Variant::Functional { value: Some(VariantValue::Named(v)), .. } => theme.resolve_value(Some(v), &["--breakpoint"]),
-        _ => None,
-    };
-    value.filter(|v| !v.is_empty() && !v.contains("var("))
-}
+pub type Lookup<'a> = for<'b> fn(&Theme<'b>, &Variant<'b>) -> Option<&'b str>;
 
-fn container_width<'a>(theme: &Theme<'a>, variant: &Variant<'a>) -> Option<&'a str> {
-    let value = match *variant {
-        Variant::Functional { value: Some(VariantValue::Arbitrary(v)), .. } => Some(v),
-        Variant::Functional { value: Some(VariantValue::Named(v)), .. } => theme.resolve_value(Some(v), &["--container"]),
-        _ => None,
-    };
-    value.filter(|v| !v.is_empty() && !v.contains("var("))
-}
-
-type Lookup = for<'a> fn(&Theme<'a>, &Variant<'a>) -> Option<&'a str>;
-
-fn compare_by<'a>(direction: Direction, lookup: Lookup) -> Option<CompareFn<'a>> {
+pub fn compare_by<'a>(direction: Direction, lookup: Lookup<'a>) -> Option<CompareFn<'a>> {
     Some(Box::new(move |theme, a, z| {
         if a == z {
             return Ordering::Equal;
@@ -829,299 +824,10 @@ fn compare_by<'a>(direction: Direction, lookup: Lookup) -> Option<CompareFn<'a>>
     }))
 }
 
-fn content_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    Node::AtRoot(cx.nodes([Node::AtRule {
-        name: "@property",
-        params: "--tw-content",
-        nodes: cx.nodes([cx.decl("syntax", "\"*\""), cx.decl("initial-value", "\"\""), cx.decl("inherits", "false")]),
-    }]))
-}
-
-fn pseudo_content<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, selector: &'a str) -> Option<()> {
-    replace_body(node, cx.alloc, |nodes| {
-        let mut inner = Vec::with_capacity_in(nodes.len() + 2, cx.alloc);
-        inner.push(content_properties(cx));
-        inner.push(cx.decl("content", "var(--tw-content)"));
-        inner.extend(nodes);
-        one(cx.alloc, Node::Rule { selector, nodes: inner })
-    })
-}
-
-fn wrap_rule<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, selector: &'a str) -> Option<()> {
+pub fn wrap_rule<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, selector: &'a str) -> Option<()> {
     replace_body(node, cx.alloc, |nodes| one(cx.alloc, Node::Rule { selector, nodes }))
 }
 
-fn wrap_at_rule<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, name: &'a str, params: &'a str) -> Option<()> {
+pub fn wrap_at_rule<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, name: &'a str, params: &'a str) -> Option<()> {
     replace_body(node, cx.alloc, |nodes| one(cx.alloc, Node::AtRule { name, params, nodes }))
-}
-
-fn nth<'a>(v: &mut Variants<'a>, name: &'a str, pseudo: &'static str) {
-    v.functional(name, Compounds::STYLE_RULES, move |cx, node, variant| {
-        let (value, has_modifier) = functional_value(variant)?;
-        if has_modifier {
-            return None;
-        }
-        let value = match value {
-            VariantValue::Named(v) if !is_positive_integer(v) => return None,
-            VariantValue::Arbitrary(v) | VariantValue::Named(v) => v,
-        };
-        wrap_rule(cx, node, cx.cat(&["&:", pseudo, "(", value, ")"]))
-    });
-}
-
-fn container_query<'a>(cx: &Cx<'a, '_>, node: &mut Node<'a>, variant: &Variant<'a>, op: &str) -> Option<()> {
-    let value = container_width(cx.theme, variant)?;
-    let params = match compound_modifier(variant) {
-        Some(name) => cx.cat(&[name, " (width ", op, " ", value, ")"]),
-        None => cx.cat(&["(width ", op, " ", value, ")"]),
-    };
-    wrap_at_rule(cx, node, "@container", params)
-}
-
-fn group_like<'a>(v: &mut Variants<'a>, name: &'a str, class: &'a str, combinator: &'static str) {
-    v.compound(name, Compounds::STYLE_RULES, CompoundRules::default(), move |cx, node, variant| {
-        if is_relative(variant) {
-            return None;
-        }
-        let prefix = cx.theme.prefix().map_or(String::new(), |p| format!("{p}\\:"));
-        let variant_selector = match compound_modifier(variant) {
-            Some(modifier) => cx.cat(&[":where(.", &prefix, class, "\\/", modifier, ")"]),
-            None => cx.cat(&[":where(.", &prefix, class, ")"]),
-        };
-        rewrite_variant(node, |selector| {
-            let selector = selector.replace('&', variant_selector);
-            if segment(&selector, b',').len() > 1 {
-                return cx.cat(&[":is(:is(", &selector, ")", combinator, "&)"]);
-            }
-            cx.cat(&[":is(", &selector, combinator, "&)"])
-        })
-    });
-    v.suggest(name, VariantValues::Compounds);
-}
-
-pub fn register_builtin<'a>(v: &mut Variants<'a>, theme: &Theme<'a>, alloc: &'a Allocator) {
-    static_variant_with(v, alloc, "*", &[":is(& > *)"], Compounds::NEVER);
-    static_variant_with(v, alloc, "**", &[":is(& *)"], Compounds::NEVER);
-
-    v.compound(
-        "not",
-        Compounds::STYLE_RULES | Compounds::AT_RULES,
-        CompoundRules { single_child: true, modifier_in_value: true },
-        |cx, node, variant| {
-            if is_relative(variant) || compound_modifier(variant).is_some() {
-                return None;
-            }
-            let mut negate = Negate { alloc: cx.alloc, root: &*node, replacement: None, did_apply: false, stopped: false };
-            negate.visit(negate.root, &mut SmallVec::new());
-            let did_apply = negate.did_apply;
-            if let Some(replacement) = negate.replacement {
-                *node = replacement;
-            }
-            if let Node::Rule { selector: "&", nodes } = node
-                && nodes.len() == 1
-                && let Some(child) = nodes.pop()
-            {
-                *node = child;
-            }
-            did_apply.then_some(())
-        },
-    );
-    v.suggest("not", VariantValues::Compounds);
-
-    group_like(v, "group", "group", " ");
-    group_like(v, "peer", "peer", " ~ ");
-
-    static_variant(v, alloc, "first-letter", &["&::first-letter"]);
-    static_variant(v, alloc, "first-line", &["&::first-line"]);
-    static_variant(v, alloc, "marker", &["& *::marker", "&::marker", "& *::-webkit-details-marker", "&::-webkit-details-marker"]);
-    static_variant(v, alloc, "selection", &["& *::selection", "&::selection"]);
-    static_variant(v, alloc, "file", &["&::file-selector-button"]);
-    static_variant(v, alloc, "placeholder", &["&::placeholder"]);
-    static_variant(v, alloc, "backdrop", &["&::backdrop"]);
-    static_variant(v, alloc, "details-content", &["&::details-content"]);
-
-    v.static_variant("before", Compounds::NEVER, |cx, node, _| pseudo_content(cx, node, "&::before"));
-    v.static_variant("after", Compounds::NEVER, |cx, node, _| pseudo_content(cx, node, "&::after"));
-
-    for (name, selector) in [
-        ("first", "&:first-child"),
-        ("last", "&:last-child"),
-        ("only", "&:only-child"),
-        ("odd", "&:nth-child(odd)"),
-        ("even", "&:nth-child(even)"),
-        ("first-of-type", "&:first-of-type"),
-        ("last-of-type", "&:last-of-type"),
-        ("only-of-type", "&:only-of-type"),
-        ("visited", "&:visited"),
-        ("target", "&:target"),
-        ("open", "&:is([open], :popover-open, :open)"),
-        ("default", "&:default"),
-        ("checked", "&:checked"),
-        ("indeterminate", "&:indeterminate"),
-        ("placeholder-shown", "&:placeholder-shown"),
-        ("autofill", "&:autofill"),
-        ("optional", "&:optional"),
-        ("required", "&:required"),
-        ("valid", "&:valid"),
-        ("invalid", "&:invalid"),
-        ("user-valid", "&:user-valid"),
-        ("user-invalid", "&:user-invalid"),
-        ("in-range", "&:in-range"),
-        ("out-of-range", "&:out-of-range"),
-        ("read-only", "&:read-only"),
-        ("empty", "&:empty"),
-        ("focus-within", "&:focus-within"),
-    ] {
-        static_variant(v, alloc, name, &[selector]);
-    }
-    v.static_variant("hover", Compounds::STYLE_RULES, |cx, node, _| {
-        replace_body(node, cx.alloc, |nodes| {
-            let media = Node::AtRule { name: "@media", params: "(hover: hover)", nodes };
-            one(cx.alloc, Node::Rule { selector: "&:hover", nodes: one(cx.alloc, media) })
-        })
-    });
-    for (name, selector) in [
-        ("focus", "&:focus"),
-        ("focus-visible", "&:focus-visible"),
-        ("active", "&:active"),
-        ("enabled", "&:enabled"),
-        ("disabled", "&:disabled"),
-        ("inert", "&:is([inert], [inert] *)"),
-    ] {
-        static_variant(v, alloc, name, &[selector]);
-    }
-
-    v.compound("in", Compounds::STYLE_RULES, CompoundRules { modifier_in_value: true, ..CompoundRules::default() }, |cx, node, variant| {
-        if compound_modifier(variant).is_some() {
-            return None;
-        }
-        rewrite_variant(node, |selector| cx.cat(&[":where(", &selector.replace('&', "*"), ") &"]))
-    });
-    v.suggest("in", VariantValues::Compounds);
-    v.compound(
-        "has",
-        Compounds::STYLE_RULES,
-        CompoundRules { modifier_in_value: true, ..CompoundRules::default() },
-        |cx, node, variant| {
-            if compound_modifier(variant).is_some() {
-                return None;
-            }
-            rewrite_variant(node, |selector| cx.cat(&["&:has(", &selector.replace('&', "*"), ")"]))
-        },
-    );
-    v.suggest("has", VariantValues::Compounds);
-
-    v.functional("aria", Compounds::STYLE_RULES, |cx, node, variant| {
-        let (value, has_modifier) = functional_value(variant)?;
-        if has_modifier {
-            return None;
-        }
-        let selector = match value {
-            VariantValue::Arbitrary(v) => cx.cat(&["[aria-", quote_attribute_value(cx.alloc, v), "]"]),
-            VariantValue::Named(v) => cx.cat(&["[aria-", v, "=\"true\"]"]),
-        };
-        if !is_valid_attribute_selector(selector) {
-            return None;
-        }
-        wrap_rule(cx, node, cx.cat(&["&", selector]))
-    });
-    v.suggest(
-        "aria",
-        VariantValues::List(&["busy", "checked", "disabled", "expanded", "hidden", "pressed", "readonly", "required", "selected"]),
-    );
-    v.functional("data", Compounds::STYLE_RULES, |cx, node, variant| {
-        let (value, has_modifier) = functional_value(variant)?;
-        if has_modifier {
-            return None;
-        }
-        let (VariantValue::Arbitrary(value) | VariantValue::Named(value)) = value;
-        let selector = cx.cat(&["[data-", quote_attribute_value(cx.alloc, value), "]"]);
-        if !is_valid_attribute_selector(selector) {
-            return None;
-        }
-        wrap_rule(cx, node, cx.cat(&["&", selector]))
-    });
-    nth(v, "nth", "nth-child");
-    nth(v, "nth-last", "nth-last-child");
-    nth(v, "nth-of-type", "nth-of-type");
-    nth(v, "nth-last-of-type", "nth-last-of-type");
-
-    v.functional("supports", Compounds::AT_RULES, |cx, node, variant| {
-        let (value, has_modifier) = functional_value(variant)?;
-        if has_modifier {
-            return None;
-        }
-        let (VariantValue::Arbitrary(value) | VariantValue::Named(value)) = value;
-        if is_supports_function(value) {
-            return wrap_at_rule(cx, node, "@supports", space_logical_operators(cx.alloc, value));
-        }
-        let value = if value.contains(':') { value } else { cx.cat(&[value, ": var(--tw)"]) };
-        let value = if value.starts_with('(') && value.ends_with(')') { value } else { cx.cat(&["(", value, ")"]) };
-        wrap_at_rule(cx, node, "@supports", value)
-    });
-
-    static_variant(v, alloc, "motion-safe", &["@media (prefers-reduced-motion: no-preference)"]);
-    static_variant(v, alloc, "motion-reduce", &["@media (prefers-reduced-motion: reduce)"]);
-    static_variant(v, alloc, "contrast-more", &["@media (prefers-contrast: more)"]);
-    static_variant(v, alloc, "contrast-less", &["@media (prefers-contrast: less)"]);
-
-    v.group(compare_by(Direction::Desc, breakpoint), |v| {
-        v.functional("max", Compounds::AT_RULES, |cx, node, variant| {
-            if compound_modifier(variant).is_some() {
-                return None;
-            }
-            let value = breakpoint(cx.theme, variant)?;
-            wrap_at_rule(cx, node, "@media", cx.cat(&["(width < ", value, ")"]))
-        });
-    });
-    v.suggest("max", VariantValues::Namespace("--breakpoint"));
-    v.group(compare_by(Direction::Asc, breakpoint), |v| {
-        for (key, value) in theme.namespace("--breakpoint") {
-            let Some(key) = key else {
-                continue;
-            };
-            let params = alloc.concat(&["(width >= ", value, ")"]);
-            v.static_data(key, Compounds::AT_RULES, Apply::Wrap(alloc.alloc_slice_copy(&[Wrapper::AtRule("@media", params)])));
-        }
-        v.functional("min", Compounds::AT_RULES, |cx, node, variant| {
-            if compound_modifier(variant).is_some() {
-                return None;
-            }
-            let value = breakpoint(cx.theme, variant)?;
-            wrap_at_rule(cx, node, "@media", cx.cat(&["(width >= ", value, ")"]))
-        });
-    });
-    v.suggest("min", VariantValues::Namespace("--breakpoint"));
-
-    v.group(compare_by(Direction::Desc, container_width), |v| {
-        v.functional("@max", Compounds::AT_RULES, |cx, node, variant| container_query(cx, node, variant, "<"));
-    });
-    v.suggest("@max", VariantValues::Namespace("--container"));
-    v.group(compare_by(Direction::Asc, container_width), |v| {
-        v.functional("@", Compounds::AT_RULES, |cx, node, variant| container_query(cx, node, variant, ">="));
-        v.functional("@min", Compounds::AT_RULES, |cx, node, variant| container_query(cx, node, variant, ">="));
-    });
-    v.suggest("@min", VariantValues::Namespace("--container"));
-    v.suggest("@", VariantValues::Namespace("--container"));
-
-    for (name, selector) in [
-        ("portrait", "@media (orientation: portrait)"),
-        ("landscape", "@media (orientation: landscape)"),
-        ("ltr", "&:where(:dir(ltr), [dir=\"ltr\"], [dir=\"ltr\"] *)"),
-        ("rtl", "&:where(:dir(rtl), [dir=\"rtl\"], [dir=\"rtl\"] *)"),
-        ("dark", "@media (prefers-color-scheme: dark)"),
-        ("starting", "@starting-style"),
-        ("print", "@media print"),
-        ("forced-colors", "@media (forced-colors: active)"),
-        ("inverted-colors", "@media (inverted-colors: inverted)"),
-        ("pointer-none", "@media (pointer: none)"),
-        ("pointer-coarse", "@media (pointer: coarse)"),
-        ("pointer-fine", "@media (pointer: fine)"),
-        ("any-pointer-none", "@media (any-pointer: none)"),
-        ("any-pointer-coarse", "@media (any-pointer: coarse)"),
-        ("any-pointer-fine", "@media (any-pointer: fine)"),
-        ("noscript", "@media (scripting: none)"),
-    ] {
-        static_variant(v, alloc, name, &[selector]);
-    }
 }

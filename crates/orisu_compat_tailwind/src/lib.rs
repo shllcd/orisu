@@ -3,14 +3,18 @@
 
 mod legacy;
 mod owned;
+mod property_order;
 pub mod resolve;
 pub mod stylesheets;
 mod theme_fn;
+mod utilities;
+mod variants;
 
 use orisu_allocator::Allocator;
 use orisu_compiler::design_system::Session;
 use orisu_compiler::extension::Extension;
 use orisu_registry::utilities::{Registrar, Utilities};
+use orisu_registry::variants::Variants;
 use orisu_theme::Theme;
 
 pub use owned::OwnedCompiler;
@@ -30,7 +34,16 @@ impl<'a> Extension<'a> for Tailwind {
     }
 
     fn register_utilities(&self, utilities: &mut Utilities<'a>, theme: &Theme<'a>, alloc: &'a Allocator) {
+        utilities::register(utilities, theme, alloc);
         legacy::register(&mut Registrar { utilities, theme, alloc });
+    }
+
+    fn register_variants(&self, variants: &mut Variants<'a>, theme: &Theme<'a>, alloc: &'a Allocator) {
+        variants::register(variants, theme, alloc);
+    }
+
+    fn property_order(&self, property: &str) -> Option<u16> {
+        property_order::property_order(property)
     }
 
     fn resolve_theme(&self, ds: &Session<'_, 'a>, path: &str) -> Option<&'a str> {

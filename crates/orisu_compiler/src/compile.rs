@@ -2,14 +2,13 @@
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
 use crate::attributify::{resolve, retarget};
-use crate::design_system::{DesignSystem, Session};
+use crate::design_system::{DesignSystem, ExtensionRef, Session};
 use orisu_allocator::{AllocExt, Allocator, ArenaString, CloneIn, Vec};
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{Candidate, CandidateKind};
 use orisu_optimizer::Fragment;
 use orisu_parser::compare::compare;
 use orisu_parser::escape::{escape, escape_into};
-use orisu_registry::property_order::property_order;
 use orisu_registry::variants::{VariantKey, apply_variant};
 use smallvec::SmallVec;
 use std::cmp::Ordering;
@@ -224,7 +223,7 @@ pub(crate) fn compile_ast_nodes<'a>(
     let cx = ds.cx();
     let mut rules = std::vec::Vec::with_capacity(asts.len());
     for mut nodes in asts {
-        let property_sort = property_sort(&nodes, ds.alloc);
+        let property_sort = property_sort(&nodes, ds.alloc, ds.extension());
         if candidate.important || respect_important {
             apply_important(&mut nodes);
         }
@@ -262,7 +261,7 @@ fn apply_important(ast: &mut [Node<'_>]) {
     }
 }
 
-fn property_sort<'a>(nodes: &[Node<'_>], alloc: &'a Allocator) -> PropertySort<'a> {
+fn property_sort<'a>(nodes: &[Node<'_>], alloc: &'a Allocator, extension: ExtensionRef<'a>) -> PropertySort<'a> {
     let mut order: SmallVec<[u16; 8]> = SmallVec::new();
     let mut count = 0;
     let mut queue: VecDeque<&Node<'_>> = nodes.iter().collect();
@@ -275,13 +274,13 @@ fn property_sort<'a>(nodes: &[Node<'_>], alloc: &'a Allocator) -> PropertySort<'
                     continue;
                 }
                 if *property == "--tw-sort"
-                    && let Some(idx) = property_order(value)
+                    && let Some(idx) = extension.property_order(value)
                 {
                     order.push(idx);
                     seen_tw_sort = true;
                     continue;
                 }
-                if let Some(idx) = property_order(property) {
+                if let Some(idx) = extension.property_order(property) {
                     order.push(idx);
                 }
             }

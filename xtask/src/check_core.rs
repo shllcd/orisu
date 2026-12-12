@@ -7,7 +7,9 @@ const ADAPTERS: &[&str] = &["orisu_compat_tailwind", "orisu_lsp", "orisu_napi"];
 
 const FORBIDDEN: &[&str] = &["RefCell", "OnceCell", "Cell<", "Cell::", "Rc<", "Rc::", "std::rc", "std::cell"];
 
-/// Fails when a core crate uses `RefCell`, `Cell`, `OnceCell` or `Rc`.
+const FORBIDDEN_PRESET: &[&str] = &["register_builtin", "orisu_compat_tailwind"];
+
+/// Fails when a core crate uses `RefCell`, `Cell`, `OnceCell` or `Rc`, or references a preset's built-in registration.
 pub fn run() -> Result<(), String> {
     let root = root();
     let mut files = Vec::new();
@@ -23,9 +25,13 @@ pub fn run() -> Result<(), String> {
     for file in &files {
         let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let found = source.lines().filter(|line| FORBIDDEN.iter().any(|pattern| line.contains(pattern))).count();
+        let preset = source.lines().filter(|line| FORBIDDEN_PRESET.iter().any(|pattern| line.contains(pattern))).count();
         let relative = file.trim_prefix(root).to_string_lossy().replace('\\', "/");
         if found > 0 {
             errors.push(format!("{relative}: {found} lines use interior mutability or Rc"));
+        }
+        if preset > 0 {
+            errors.push(format!("{relative}: {preset} lines reference a preset's built-in registration"));
         }
     }
     if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }

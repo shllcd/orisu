@@ -1,8 +1,8 @@
 use super::{POSITIONS, REPEATS, Stop, arbitrary_type};
-use crate::utilities::{Cx, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest};
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer};
+use orisu_registry::utilities::{Cx, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest};
 
 const INTERPOLATION_MODIFIERS: [&str; 8] = ["oklab", "oklch", "srgb", "hsl", "longer", "shorter", "increasing", "decreasing"];
 

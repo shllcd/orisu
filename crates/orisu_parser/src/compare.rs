@@ -4,6 +4,14 @@
 use crate::infer::match_mantissa;
 use std::cmp::Ordering;
 
+fn trim_zeros(s: &[u8]) -> &[u8] {
+    let mut start = 0;
+    while start + 1 < s.len() && s[start] == b'0' {
+        start += 1;
+    }
+    &s[start..]
+}
+
 pub fn compare(a: &str, z: &str) -> Ordering {
     let a = a.as_bytes();
     let z = z.as_bytes();
@@ -23,11 +31,13 @@ pub fn compare(a: &str, z: &str) -> Ordering {
             }
             let an = &a[i..a_end];
             let zn = &z[i..z_end];
-            let parse = |s: &[u8]| std::str::from_utf8(s).ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-            let diff = parse(an) - parse(zn);
-            if diff != 0.0 {
-                return if diff < 0.0 { Ordering::Less } else { Ordering::Greater };
+            let (an, zn) = (trim_zeros(an), trim_zeros(zn));
+            match an.len().cmp(&zn.len()).then_with(|| an.cmp(zn)) {
+                Ordering::Equal => {}
+                other => return other,
             }
+            let an = &a[i..a_end];
+            let zn = &z[i..z_end];
             match an.cmp(zn) {
                 Ordering::Equal => {}
                 other => return other,

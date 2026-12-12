@@ -1,10 +1,8 @@
 // Portions ported from Tailwind CSS (https://github.com/tailwindlabs/tailwindcss),
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
-mod builtin;
 mod css_utility;
 
-pub use builtin::register_builtin;
 pub use css_utility::{CssTemplate, CssUtility, is_valid_functional_utility_name, is_valid_static_utility_name};
 
 use indexmap::IndexMap;
@@ -98,7 +96,7 @@ impl<'a> Cx<'a, '_> {
         self.cat(&["color-mix(in oklab, ", value, " ", alpha, ", transparent)"])
     }
 
-    fn replace_alpha(&self, value: &'a str, alpha: &'a str) -> &'a str {
+    pub fn replace_alpha(&self, value: &'a str, alpha: &'a str) -> &'a str {
         let alpha = js_percent(self, alpha);
         self.cat(&["oklab(from ", value, " l a b / ", alpha, ")"])
     }
@@ -255,11 +253,11 @@ impl<'a> Suggest<'a> {
     }
 }
 
-pub(crate) const ONE_TO_12: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
-pub(crate) const ONE_TO_13: [&str; 13] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"];
+pub const ONE_TO_12: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
+pub const ONE_TO_13: [&str; 13] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"];
 pub const STEPS_OF_5: [&str; 21] =
     ["0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"];
-pub(crate) const PERCENT_STEPS_OF_5: [&str; 21] = [
+pub const PERCENT_STEPS_OF_5: [&str; 21] = [
     "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%",
     "95%", "100%",
 ];

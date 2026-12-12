@@ -1,10 +1,10 @@
 use super::{FRAC, NEG, NEG_FRAC, PLAIN, bare_deg, bare_integer, bare_percent, bare_strict_integer_repeat, spacing_bare};
-use crate::utilities::{Cx, DefaultValue, Functional, ONE_TO_12, ONE_TO_13, Registrar, Suggest};
 use orisu_ast::Node;
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::compare::{Direction, compare_breakpoints, dimension};
 use orisu_parser::infer::{DataType, infer_data_type, is_length, is_multiple_of_quarter, is_positive_integer};
 use orisu_parser::segment::segment;
+use orisu_registry::utilities::{Cx, DefaultValue, Functional, ONE_TO_12, ONE_TO_13, Registrar, Suggest};
 
 fn translate_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
     cx.at_root([

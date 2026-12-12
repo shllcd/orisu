@@ -2,7 +2,7 @@
 // MIT License, Copyright (c) Tailwind Labs, Inc.
 
 /// Index of `property` in Tailwind's global property order.
-pub fn property_order(property: &str) -> Option<u16> {
+pub(crate) fn property_order(property: &str) -> Option<u16> {
     Some(match property {
         "container-type" => 0,
         "pointer-events" => 1,

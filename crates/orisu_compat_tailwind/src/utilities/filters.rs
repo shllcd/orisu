@@ -1,10 +1,10 @@
 use super::{arbitrary_type, bare_deg, bare_percent, push_alpha_replaced_drop_shadow};
-use crate::utilities::{Cx, DefaultValue, Functional, Named, Registrar, STEPS_OF_5, Suggest};
 use orisu_allocator::Vec;
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_multiple_of_quarter};
 use orisu_parser::segment::segment;
+use orisu_registry::utilities::{Cx, DefaultValue, Functional, Named, Registrar, STEPS_OF_5, Suggest};
 
 const FILTER_VALUE: &str = "var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, )";
 

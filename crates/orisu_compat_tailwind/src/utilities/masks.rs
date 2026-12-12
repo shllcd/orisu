@@ -1,9 +1,9 @@
 use super::{POSITIONS, REPEATS, Stop, arbitrary_type};
-use crate::utilities::{Cx, DefaultValue, Functional, Named, PERCENT_STEPS_OF_5, Registrar, Suggest};
 use orisu_allocator::Vec;
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{Candidate, CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer, js_number};
+use orisu_registry::utilities::{Cx, DefaultValue, Functional, Named, PERCENT_STEPS_OF_5, Registrar, Suggest};
 
 const MASK_IMAGE: &str = "var(--tw-mask-linear), var(--tw-mask-radial), var(--tw-mask-conic)";
 const ANGLES: [&str; 9] = ["0", "1", "2", "3", "6", "12", "45", "90", "180"];

@@ -1,8 +1,8 @@
 use super::{NEG, PLAIN, POSITIONS, arbitrary_type};
-use crate::utilities::{Functional, Registrar, Suggest};
 use orisu_ast::Node;
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer, js_number};
+use orisu_registry::utilities::{Functional, Registrar, Suggest};
 
 const BLEND_MODES: [&str; 16] = [
     "normal",

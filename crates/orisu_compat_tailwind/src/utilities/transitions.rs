@@ -1,8 +1,8 @@
 use super::PLAIN;
-use crate::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::is_positive_integer;
+use orisu_registry::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
 use orisu_theme::Inline;
 
 const DEFAULT_TRANSITION_PROPERTY: &str = "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events";

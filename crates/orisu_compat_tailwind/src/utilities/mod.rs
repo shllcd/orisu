@@ -10,15 +10,15 @@ mod text;
 mod transitions;
 mod typography;
 
-use super::{Cx, Named, Registrar, Spacing, Utilities};
 use orisu_allocator::{Allocator, ArenaString};
 use orisu_ast::{Node, Nodes};
 use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer, is_strict_positive_integer};
 use orisu_parser::segment::segment;
 use orisu_parser::shadow::replace_shadow_colors;
+use orisu_registry::utilities::{Cx, Named, Registrar, Spacing, Utilities};
 use orisu_theme::Theme;
 
-pub fn register_builtin<'a>(utilities: &mut Utilities<'a>, theme: &Theme<'a>, alloc: &'a Allocator) {
+pub(super) fn register<'a>(utilities: &mut Utilities<'a>, theme: &Theme<'a>, alloc: &'a Allocator) {
     let mut r = Registrar { utilities, theme, alloc };
     layout::register(&mut r);
     borders::register(&mut r);
