@@ -1,8 +1,8 @@
 use super::{NEG, PLAIN, POSITIONS, arbitrary_type};
 use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
-use orisu_parser::infer::{DataType, is_positive_integer, js_number};
-use orisu_registry::utilities::{Functional, Registrar, Suggest, template_nodes};
+use orisu_parser::infer::{DataType, js_number};
+use orisu_registry::utilities::{BareValue, DualSpec, Functional, Registrar, Suggest, template_nodes};
 
 const BLEND_MODES: [&str; 16] = [
     "normal",
@@ -45,36 +45,19 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.color_decl("fill", &["--fill", "--color"], "fill");
 
     r.static_decls("stroke-none", &[("stroke", "none")]);
-    r.functional_fn("stroke", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        match value? {
-            UtilityValue::Arbitrary { data_type, value } => {
-                match arbitrary_type(data_type, value, &[DataType::Color, DataType::Number, DataType::Length, DataType::Percentage]) {
-                    Some("number" | "length" | "percentage") => {
-                        if modifier.is_some() {
-                            return None;
-                        }
-                        cx.one("stroke-width", value)
-                    }
-                    _ => cx.one("stroke", cx.as_color(value, modifier)?),
-                }
-            }
-            UtilityValue::Named { value, .. } => {
-                if let Some(v) = cx.resolve_theme_color(value, modifier, &["--stroke", "--color"]) {
-                    return cx.one("stroke", v);
-                }
-                if modifier.is_some() {
-                    return None;
-                }
-                if let Some(v) = cx.resolve(Some(value), &["--stroke-width"]).filter(|v| !v.is_empty()) {
-                    return cx.one("stroke-width", v);
-                }
-                is_positive_integer(value).then(|| cx.one("stroke-width", value))?
-            }
-        }
-    });
+    r.dual(
+        "stroke",
+        DualSpec {
+            color_keys: &["--stroke", "--color"],
+            width_keys: &["--stroke-width"],
+            width_types: &["number", "length", "percentage"],
+            color_first: true,
+            width_bare: BareValue::Integer,
+            color_decls: &[("stroke", "{value}")],
+            width_decls: &[("stroke-width", "{value}")],
+            ..Default::default()
+        },
+    );
     r.suggest("stroke", vec![Suggest::color(&["--stroke", "--color"]), Suggest::values(&["0", "1", "2", "3"]).keys(&["--stroke-width"])]);
 
     for value in ["contain", "cover", "fill", "none", "scale-down"] {
@@ -186,37 +169,18 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     }
     r.static_decls("decoration-auto", &[("text-decoration-thickness", "auto")]);
     r.static_decls("decoration-from-font", &[("text-decoration-thickness", "from-font")]);
-    r.functional_fn("decoration", |cx, c| {
-        let CandidateKind::Functional { value, modifier, .. } = c.kind else {
-            return None;
-        };
-        match value? {
-            UtilityValue::Arbitrary { data_type, value } => {
-                match arbitrary_type(data_type, value, &[DataType::Color, DataType::Length, DataType::Percentage]) {
-                    Some("length" | "percentage") => {
-                        if modifier.is_some() {
-                            return None;
-                        }
-                        cx.one("text-decoration-thickness", value)
-                    }
-                    _ => cx.one("text-decoration-color", cx.as_color(value, modifier)?),
-                }
-            }
-            UtilityValue::Named { value, .. } => {
-                let thickness = cx
-                    .resolve(Some(value), &["--text-decoration-thickness"])
-                    .filter(|v| !v.is_empty())
-                    .or_else(|| is_positive_integer(value).then(|| cx.cat(&[value, "px"])));
-                if let Some(thickness) = thickness {
-                    if modifier.is_some() {
-                        return None;
-                    }
-                    return cx.one("text-decoration-thickness", thickness);
-                }
-                cx.one("text-decoration-color", cx.resolve_theme_color(value, modifier, &["--text-decoration-color", "--color"])?)
-            }
-        }
-    });
+    r.dual(
+        "decoration",
+        DualSpec {
+            color_keys: &["--text-decoration-color", "--color"],
+            width_keys: &["--text-decoration-thickness"],
+            width_types: &["length", "percentage"],
+            width_bare: BareValue::Px,
+            color_decls: &[("text-decoration-color", "{value}")],
+            width_decls: &[("text-decoration-thickness", "{value}")],
+            ..Default::default()
+        },
+    );
     r.suggest(
         "decoration",
         vec![

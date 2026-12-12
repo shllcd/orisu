@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use orisu_allocator::{AllocExt, Allocator, Vec};
 use orisu_ast::{Node, Nodes, clone_in};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
-use orisu_parser::infer::{format_js_number, is_multiple_of_quarter, is_positive_integer, js_number};
+use orisu_parser::infer::{DataType, format_js_number, infer_data_type, is_multiple_of_quarter, is_positive_integer, js_number};
 use orisu_parser::math::add_whitespace_around_math_operators;
 use orisu_parser::segment::segment;
 use orisu_theme::{Inline, Theme};
@@ -439,8 +439,9 @@ pub enum DefaultValue<'a> {
     Value(&'a str),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub enum BareValue {
+    #[default]
     Integer,
     Percent,
     QuarterPercent,
@@ -490,6 +491,73 @@ pub fn template_nodes<'a>(
         nodes.push(cx.decl(property, value));
     }
     nodes
+}
+
+#[derive(Default)]
+pub struct DualSpec<'a> {
+    pub color_keys: &'a [&'a str],
+    pub width_keys: &'a [&'a str],
+    pub width_types: &'a [&'a str],
+    pub color_first: bool,
+    pub width_bare: BareValue,
+    pub default_width: Option<&'a str>,
+    pub color_properties: &'a [(&'a str, Option<&'a str>, Option<&'a str>)],
+    pub color_decls: &'a [(&'a str, &'a str)],
+    pub width_properties: &'a [(&'a str, Option<&'a str>, Option<&'a str>)],
+    pub width_decls: &'a [(&'a str, &'a str)],
+}
+
+fn dual_compile<'a>(spec: &DualSpec<'a>, cx: &Cx<'a, '_>, candidate: &Candidate<'a>) -> Option<Nodes<'a>> {
+    let CandidateKind::Functional { value, modifier, .. } = candidate.kind else {
+        return None;
+    };
+    let width = |value: &'a str| Some(template_nodes(cx, spec.width_properties, spec.width_decls, value));
+    let color = |value: &'a str| Some(template_nodes(cx, spec.color_properties, spec.color_decls, value));
+    let Some(value) = value else {
+        if modifier.is_some() {
+            return None;
+        }
+        return spec.default_width.and_then(width);
+    };
+    match value {
+        UtilityValue::Arbitrary { data_type, value } => {
+            let inferred = data_type.or_else(|| {
+                let mut types = std::vec::Vec::with_capacity(spec.width_types.len() + 1);
+                types.push(DataType::Color);
+                types.extend(spec.width_types.iter().filter_map(|name| DataType::from_name(name)));
+                infer_data_type(value, &types).map(DataType::name)
+            });
+            if inferred.is_some_and(|kind| spec.width_types.contains(&kind)) {
+                if modifier.is_some() {
+                    return None;
+                }
+                return width(value);
+            }
+            color(cx.as_color(value, modifier)?)
+        }
+        UtilityValue::Named { value, fraction } => {
+            let width_value = cx
+                .resolve(Some(value), spec.width_keys)
+                .filter(|v| !v.is_empty())
+                .or_else(|| bare_value(spec.width_bare, cx, Named { value, fraction }));
+            if spec.color_first {
+                if let Some(colored) = cx.resolve_theme_color(value, modifier, spec.color_keys) {
+                    return color(colored);
+                }
+                if modifier.is_some() {
+                    return None;
+                }
+                return width_value.and_then(width);
+            }
+            if let Some(resolved) = width_value {
+                if modifier.is_some() {
+                    return None;
+                }
+                return width(resolved);
+            }
+            color(cx.resolve_theme_color(value, modifier, spec.color_keys)?)
+        }
+    }
 }
 
 pub struct Functional<'a> {
@@ -827,6 +895,11 @@ impl<'a> Registrar<'a, '_> {
     /// [`Registrar::color`] for utilities setting one property to the resolved color.
     pub fn color_decl(&mut self, name: &str, keys: &'a [&'a str], property: &'a str) {
         self.color(name, keys, move |cx, value| cx.one(property, value));
+    }
+
+    /// A utility whose value is either a color or a width-like value, each emitted from templates.
+    pub fn dual(&mut self, name: &str, spec: DualSpec<'a>) {
+        self.functional_fn(name, move |cx, candidate| dual_compile(&spec, cx, candidate));
     }
 
     pub fn spacing(
