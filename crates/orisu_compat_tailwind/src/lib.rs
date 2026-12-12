@@ -59,6 +59,17 @@ impl<'a> Extension<'a> for Tailwind {
         }
     }
 
+    fn variable_property<'p>(&self, property: &'p str) -> Option<&'p str> {
+        let name = property.strip_prefix("--tw-")?;
+        Some(match property {
+            "--tw-duration" => "transition-duration",
+            "--tw-ease" => "transition-timing-function",
+            "--tw-leading" => "line-height",
+            "--tw-tracking" => "letter-spacing",
+            _ => name,
+        })
+    }
+
     fn diagnostic_hint(&self, hint: DiagnosticHint) -> &'a str {
         match hint {
             DiagnosticHint::ExplicitlyDisabled => {

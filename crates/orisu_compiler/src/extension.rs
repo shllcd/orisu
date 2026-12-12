@@ -42,6 +42,11 @@ pub trait Extension<'a> {
         ""
     }
 
+    /// For an internal variable declaration, the sibling property holding the same value, if any.
+    fn variable_property<'p>(&self, _property: &'p str) -> Option<&'p str> {
+        None
+    }
+
     /// `theme(…)` with a dot path such as `colors.red.500 / 50%`.
     fn resolve_theme(&self, ds: &Session<'_, 'a>, path: &str) -> Option<&'a str>;
 }

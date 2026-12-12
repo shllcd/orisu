@@ -208,10 +208,10 @@ impl<'a> Canon<'a, '_> {
                 }
                 Node::Decl { property, value: Some(value), important } => {
                     let (property, value, important) = (*property, *value, *important);
-                    if let Some(name) = property.strip_prefix("--tw-")
+                    if let Some(mapped) = self.ds.extension().variable_property(property)
                         && nodes.iter().any(|sibling| {
                             matches!(sibling, Node::Decl { property: p, value: Some(v), important: imp }
-                                if *v == value && *imp == important && *p == tw_variable_property(property, name))
+                                if *v == value && *imp == important && *p == mapped)
                         })
                     {
                         nodes.remove(i);
@@ -327,17 +327,6 @@ impl<'a> Canon<'a, '_> {
             }
             i += 1;
         }
-    }
-}
-
-/// The property a core utility sets next to `--tw-<name>`, which is `<name>` unless the names differ.
-fn tw_variable_property<'p>(property: &str, name: &'p str) -> &'p str {
-    match property {
-        "--tw-duration" => "transition-duration",
-        "--tw-ease" => "transition-timing-function",
-        "--tw-leading" => "line-height",
-        "--tw-tracking" => "letter-spacing",
-        _ => name,
     }
 }
 

@@ -1229,7 +1229,7 @@ fn apply_error(candidate: &str, ds: &mut Session<'_, '_>) -> String {
         && !variants.is_empty()
         && ds.candidates_to_css(&[utility])[0].is_some()
     {
-        let checks: std::vec::Vec<String> = variants.iter().map(|v| format!("{v}:[--tw-variant-check:1]")).collect();
+        let checks: std::vec::Vec<String> = variants.iter().map(|v| format!("{v}:[--orisu-variant-check:1]")).collect();
         let checks: std::vec::Vec<&str> = checks.iter().map(String::as_str).collect();
         let compiled = ds.candidates_to_css(&checks);
         let unknown: std::vec::Vec<String> =
