@@ -1,8 +1,5 @@
 use super::PLAIN;
-use orisu_ast::{Node, Nodes};
-use orisu_candidate::{CandidateKind, UtilityValue};
-use orisu_parser::infer::is_positive_integer;
-use orisu_registry::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
+use orisu_registry::utilities::{BareValue, DefaultValue, Functional, Registrar, Suggest, template_nodes};
 use orisu_theme::Inline;
 
 const DEFAULT_TRANSITION_PROPERTY: &str = "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events";
@@ -12,32 +9,26 @@ const CONTAIN_VALUE: &str = "var(--tw-contain-size, ) var(--tw-contain-layout, )
 const FONT_VARIANT_NUMERIC_VALUE: &str =
     "var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, )";
 
-fn ease_property<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([cx.property("--tw-ease", None, None)])
-}
+const EASE_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[("--tw-ease", None, None)];
 
-fn contain_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-contain-size", None, None),
-        cx.property("--tw-contain-layout", None, None),
-        cx.property("--tw-contain-paint", None, None),
-        cx.property("--tw-contain-style", None, None),
-    ])
-}
+const CONTAIN_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-contain-size", None, None),
+    ("--tw-contain-layout", None, None),
+    ("--tw-contain-paint", None, None),
+    ("--tw-contain-style", None, None),
+];
 
-fn font_variant_numeric_properties<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-ordinal", None, None),
-        cx.property("--tw-slashed-zero", None, None),
-        cx.property("--tw-numeric-figure", None, None),
-        cx.property("--tw-numeric-spacing", None, None),
-        cx.property("--tw-numeric-fraction", None, None),
-    ])
-}
+const FONT_VARIANT_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-ordinal", None, None),
+    ("--tw-slashed-zero", None, None),
+    ("--tw-numeric-figure", None, None),
+    ("--tw-numeric-spacing", None, None),
+    ("--tw-numeric-fraction", None, None),
+];
 
-fn leading<'a>(cx: &Cx<'a, '_>, value: &'a str) -> Option<Nodes<'a>> {
-    Some(cx.nodes([cx.at_root([cx.property("--tw-leading", None, None)]), cx.decl("--tw-leading", value), cx.decl("line-height", value)]))
-}
+const DURATION_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[("--tw-duration", None, None)];
+
+const LEADING_DECLS: &[(&str, &str)] = &[("--tw-leading", "{value}"), ("line-height", "{value}")];
 
 pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     let ease = r.theme.resolve(None, &["--default-transition-timing-function"], Inline::AsDeclared).unwrap_or("ease");
@@ -60,59 +51,38 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         ("shadow", &timed("box-shadow")),
         ("transform", &timed("transform, translate, scale, rotate")),
     ]);
+    let transition_decls =
+        r.decls(&[("transition-property", "{value}"), ("transition-timing-function", ease), ("transition-duration", duration)]);
     r.functional(
         "transition",
-        Functional::new(move |cx, v, _| {
-            Some(cx.nodes([
-                cx.decl("transition-property", v),
-                cx.decl("transition-timing-function", ease),
-                cx.decl("transition-duration", duration),
-            ]))
-        })
-        .default_value(DefaultValue::Value(DEFAULT_TRANSITION_PROPERTY))
-        .keys(&["--transition-property"])
-        .statics(statics),
+        Functional::template(&[], transition_decls)
+            .default_value(DefaultValue::Value(DEFAULT_TRANSITION_PROPERTY))
+            .keys(&["--transition-property"])
+            .statics(statics),
     );
     r.static_decls("transition-discrete", &[("transition-behavior", "allow-discrete")]);
     r.static_decls("transition-normal", &[("transition-behavior", "normal")]);
+    r.functional("delay", Functional::decl("transition-delay").keys(&["--transition-delay"]).bare_kind(BareValue::Ms));
+    r.static_template("duration-initial", DURATION_PROPERTIES, &[("--tw-duration", "initial")]);
     r.functional(
-        "delay",
-        Functional::decl("transition-delay")
-            .keys(&["--transition-delay"])
-            .bare(|cx, n| is_positive_integer(n.value).then(|| cx.cat(&[n.value, "ms"]))),
+        "duration",
+        Functional::template(DURATION_PROPERTIES, &[("--tw-duration", "{value}"), ("transition-duration", "{value}")])
+            .keys(&["--transition-duration"])
+            .bare_kind(BareValue::Ms),
     );
-    r.static_fn("duration-initial", |cx, _| {
-        Some(cx.nodes([cx.at_root([cx.property("--tw-duration", None, None)]), cx.decl("--tw-duration", "initial")]))
-    });
-    r.functional_fn("duration", |cx, c| {
-        let CandidateKind::Functional { value, modifier: None, .. } = c.kind else {
-            return None;
-        };
-        let value = match value? {
-            UtilityValue::Arbitrary { value, .. } => value,
-            UtilityValue::Named { value, fraction } => cx
-                .resolve(Some(fraction.unwrap_or(value)), &["--transition-duration"])
-                .or_else(|| is_positive_integer(value).then(|| cx.cat(&[value, "ms"])))?,
-        };
-        Some(cx.nodes([
-            cx.at_root([cx.property("--tw-duration", None, None)]),
-            cx.decl("--tw-duration", value),
-            cx.decl("transition-duration", value),
-        ]))
-    });
     const TIMES: [&str; 8] = ["75", "100", "150", "200", "300", "500", "700", "1000"];
     r.suggest("delay", vec![Suggest::values(&TIMES).keys(&["--transition-delay"])]);
     r.suggest("duration", vec![Suggest::values(&TIMES).keys(&["--transition-duration"])]);
 
     r.functional(
         "ease",
-        Functional::new(|cx, v, _| Some(cx.nodes([ease_property(cx), cx.decl("--tw-ease", v), cx.decl("transition-timing-function", v)])))
+        Functional::template(EASE_PROPERTIES, &[("--tw-ease", "{value}"), ("transition-timing-function", "{value}")])
             .keys(&["--ease"])
             .static_nodes(&["initial", "linear"], |cx, key| {
                 if key == "initial" {
-                    return Some(cx.nodes([ease_property(cx), cx.decl("--tw-ease", "initial")]));
+                    return Some(template_nodes(cx, EASE_PROPERTIES, &[("--tw-ease", "initial")], ""));
                 }
-                Some(cx.nodes([ease_property(cx), cx.decl("--tw-ease", "linear"), cx.decl("transition-timing-function", "linear")]))
+                Some(template_nodes(cx, EASE_PROPERTIES, &[("--tw-ease", "linear"), ("transition-timing-function", "linear")], ""))
             }),
     );
 
@@ -125,14 +95,8 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_decls("content-none", &[("--tw-content", "none"), ("content", "none")]);
     r.functional(
         "content",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                cx.at_root([cx.property("--tw-content", Some("\"\""), None)]),
-                cx.decl("--tw-content", v),
-                cx.decl("content", "var(--tw-content)"),
-            ]))
-        })
-        .keys(&["--content"]),
+        Functional::template(&[("--tw-content", Some("\"\""), None)], &[("--tw-content", "{value}"), ("content", "var(--tw-content)")])
+            .keys(&["--content"]),
     );
 
     for value in ["none", "content", "strict"] {
@@ -145,26 +109,21 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         ("paint", "--tw-contain-paint", "paint"),
         ("style", "--tw-contain-style", "style"),
     ] {
-        r.static_fn(&format!("contain-{name}"), move |cx, _| {
-            Some(cx.nodes([contain_properties(cx), cx.decl(var, value), cx.decl("contain", CONTAIN_VALUE)]))
-        });
+        let decls = r.decls(&[(var, value), ("contain", CONTAIN_VALUE)]);
+        r.static_template(&format!("contain-{name}"), CONTAIN_PROPERTIES, decls);
     }
     r.functional("contain", Functional::decl("contain"));
 
     r.static_decls("forced-color-adjust-none", &[("forced-color-adjust", "none")]);
     r.static_decls("forced-color-adjust-auto", &[("forced-color-adjust", "auto")]);
-    r.spacing_with("leading", &["--leading", "--spacing"], PLAIN, leading, |desc| desc.static_nodes(&["none"], |cx, _| leading(cx, "1")));
+    r.spacing_template("leading", &["--leading", "--spacing"], PLAIN, &[("--tw-leading", None, None)], LEADING_DECLS, |desc| {
+        desc.static_nodes(&["none"], |cx, _| Some(template_nodes(cx, &[("--tw-leading", None, None)], LEADING_DECLS, "1")))
+    });
     r.functional(
         "tracking",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                cx.at_root([cx.property("--tw-tracking", None, None)]),
-                cx.decl("--tw-tracking", v),
-                cx.decl("letter-spacing", v),
-            ]))
-        })
-        .negative()
-        .keys(&["--tracking"]),
+        Functional::template(&[("--tw-tracking", None, None)], &[("--tw-tracking", "{value}"), ("letter-spacing", "{value}")])
+            .negative()
+            .keys(&["--tracking"]),
     );
     r.static_decls("antialiased", &[("-webkit-font-smoothing", "antialiased"), ("-moz-osx-font-smoothing", "grayscale")]);
     r.static_decls("subpixel-antialiased", &[("-webkit-font-smoothing", "auto"), ("-moz-osx-font-smoothing", "auto")]);
@@ -180,12 +139,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         ("diagonal-fractions", "--tw-numeric-fraction"),
         ("stacked-fractions", "--tw-numeric-fraction"),
     ] {
-        r.static_fn(name, move |cx, _| {
-            Some(cx.nodes([
-                font_variant_numeric_properties(cx),
-                cx.decl(var, name),
-                cx.decl("font-variant-numeric", FONT_VARIANT_NUMERIC_VALUE),
-            ]))
-        });
+        let decls = r.decls(&[(var, name), ("font-variant-numeric", FONT_VARIANT_NUMERIC_VALUE)]);
+        r.static_template(name, FONT_VARIANT_PROPERTIES, decls);
     }
 }

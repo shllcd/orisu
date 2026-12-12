@@ -439,6 +439,57 @@ pub enum DefaultValue<'a> {
     Value(&'a str),
 }
 
+#[derive(Clone, Copy)]
+pub enum BareValue {
+    Integer,
+    Percent,
+    Deg,
+    Px,
+    Ms,
+    Spacing,
+}
+
+fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<&'a str> {
+    match kind {
+        BareValue::Integer => is_positive_integer(named.value).then_some(named.value),
+        BareValue::Percent => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "%"])),
+        BareValue::Deg => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "deg"])),
+        BareValue::Px => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "px"])),
+        BareValue::Ms => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "ms"])),
+        BareValue::Spacing => cx.spacing(named.value, false),
+    }
+}
+
+/// `@property` rules for `properties`, then declarations with `{value}` replaced by `value` in each template.
+pub fn template_nodes<'a>(
+    cx: &Cx<'a, '_>,
+    properties: &[(&'a str, Option<&'a str>, Option<&'a str>)],
+    decls: &[(&'a str, &'a str)],
+    value: &str,
+) -> Nodes<'a> {
+    let mut nodes = Vec::new_in(cx.alloc);
+    if !properties.is_empty() {
+        let rules = Vec::from_iter_in(properties.iter().map(|(ident, initial, syntax)| cx.property(ident, *initial, *syntax)), cx.alloc);
+        nodes.push(Node::AtRoot(rules));
+    }
+    for &(property, template) in decls {
+        let value = if template.contains("{value}") {
+            let mut parts = std::vec::Vec::new();
+            for (i, part) in template.split("{value}").enumerate() {
+                if i > 0 {
+                    parts.push(value);
+                }
+                parts.push(part);
+            }
+            cx.cat(&parts)
+        } else {
+            template
+        };
+        nodes.push(cx.decl(property, value));
+    }
+    nodes
+}
+
 pub struct Functional<'a> {
     pub supports_negative: bool,
     pub supports_fractions: bool,
@@ -468,6 +519,11 @@ impl<'a> Functional<'a> {
 
     pub fn decl(property: &'a str) -> Self {
         Self::new(move |cx, value, _| cx.one(property, value))
+    }
+
+    /// Declarations from data: `properties` become `@property` rules, `{value}` in templates is the resolved value.
+    pub fn template(properties: &'a [(&'a str, Option<&'a str>, Option<&'a str>)], decls: &'a [(&'a str, &'a str)]) -> Self {
+        Self::new(move |cx, value, _| Some(template_nodes(cx, properties, decls, value)))
     }
 
     pub fn negative(mut self) -> Self {
@@ -510,6 +566,11 @@ impl<'a> Functional<'a> {
 
     pub fn bare(mut self, f: impl for<'t> Fn(&Cx<'a, 't>, Named<'a>) -> Option<&'a str> + Send + Sync + 'a) -> Self {
         self.handle_bare_value = Some(Box::new(f));
+        self
+    }
+
+    pub fn bare_kind(mut self, kind: BareValue) -> Self {
+        self.handle_bare_value = Some(Box::new(move |cx, named| bare_value(kind, cx, named)));
         self
     }
 
@@ -669,6 +730,24 @@ impl<'a> Registrar<'a, '_> {
         out.into_bump_slice()
     }
 
+    pub fn properties(&self, properties: &[(&str, Option<&str>, Option<&str>)]) -> &'a [(&'a str, Option<&'a str>, Option<&'a str>)] {
+        let mut out = Vec::with_capacity_in(properties.len(), self.alloc);
+        out.extend(properties.iter().map(|&(ident, initial, syntax)| {
+            (self.alloc.str(ident), initial.map(|v| self.alloc.str(v)), syntax.map(|v| self.alloc.str(v)))
+        }));
+        out.into_bump_slice()
+    }
+
+    /// A static utility from data: `@property` rules, then fixed declarations.
+    pub fn static_template(
+        &mut self,
+        name: &str,
+        properties: &'a [(&'a str, Option<&'a str>, Option<&'a str>)],
+        decls: &'a [(&'a str, &'a str)],
+    ) {
+        self.static_fn(name, move |cx, _| Some(template_nodes(cx, properties, decls, "")));
+    }
+
     pub fn static_decls(&mut self, name: &str, decls: &[(&str, &str)]) {
         let name = self.alloc.str(name);
         let decls = self.decls(decls);
@@ -756,6 +835,19 @@ impl<'a> Registrar<'a, '_> {
     /// [`Registrar::spacing`] for utilities whose declarations are a single property.
     pub fn spacing_decl(&mut self, name: &str, keys: &'a [&'a str], opts: Spacing, property: &'a str) {
         self.spacing(name, keys, opts, move |cx, value| cx.one(property, value));
+    }
+
+    /// [`Registrar::spacing`] from declaration data, like [`Functional::template`].
+    pub fn spacing_template(
+        &mut self,
+        name: &str,
+        keys: &'a [&'a str],
+        opts: Spacing,
+        properties: &'a [(&'a str, Option<&'a str>, Option<&'a str>)],
+        decls: &'a [(&'a str, &'a str)],
+        configure: impl FnOnce(Functional<'a>) -> Functional<'a>,
+    ) {
+        self.spacing_with(name, keys, opts, move |cx, value| Some(template_nodes(cx, properties, decls, value)), configure);
     }
 
     pub fn spacing_with(
