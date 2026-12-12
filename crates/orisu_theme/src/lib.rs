@@ -87,31 +87,7 @@ impl UsedVars {
     }
 }
 
-const IGNORED: &[(&str, &[&str])] = &[
-    ("--font", &["--font-weight", "--font-size"]),
-    ("--inset", &["--inset-shadow", "--inset-ring"]),
-    (
-        "--text",
-        &[
-            "--text-color",
-            "--text-decoration-color",
-            "--text-decoration-thickness",
-            "--text-indent",
-            "--text-shadow",
-            "--text-underline-offset",
-        ],
-    ),
-    ("--grid-column", &["--grid-column-start", "--grid-column-end"]),
-    ("--grid-row", &["--grid-row-start", "--grid-row-end"]),
-];
-
-fn ignored_for(namespace: &str) -> &'static [&'static str] {
-    IGNORED.iter().find(|(n, _)| *n == namespace).map_or(&[], |(_, v)| v)
-}
-
-pub fn is_ignored_theme_key(key: &str, namespace: &str) -> bool {
-    ignored_for(namespace).iter().any(|ignored| key.strip_prefix(ignored).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')))
-}
+pub type IgnoredKeys = &'static [(&'static str, &'static [&'static str])];
 
 struct KeyBuf {
     stack: [u8; 128],
@@ -147,13 +123,28 @@ pub struct Theme<'a> {
     prefix: Option<&'a str>,
     values: IndexMap<&'a str, ThemeValue<'a>, FxBuildHasher>,
     keyframes: std::vec::Vec<Node<'a>>,
+    ignored: IgnoredKeys,
 }
 
 pub type NestedValues<'a, 'n> = smallvec::SmallVec<[(&'n str, &'a str); 4]>;
 
 impl<'a> Theme<'a> {
     pub fn new() -> Self {
-        Self { prefix: None, values: IndexMap::default(), keyframes: std::vec::Vec::new() }
+        Self { prefix: None, values: IndexMap::default(), keyframes: std::vec::Vec::new(), ignored: &[] }
+    }
+
+    pub fn set_ignored(&mut self, ignored: IgnoredKeys) {
+        self.ignored = ignored;
+    }
+
+    fn ignored_for(&self, namespace: &str) -> &'static [&'static str] {
+        self.ignored.iter().find(|(n, _)| *n == namespace).map_or(&[], |(_, v)| v)
+    }
+
+    fn is_ignored_theme_key(&self, key: &str, namespace: &str) -> bool {
+        self.ignored_for(namespace)
+            .iter()
+            .any(|ignored| key.strip_prefix(ignored).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')))
     }
 
     #[inline]
@@ -214,7 +205,7 @@ impl<'a> Theme<'a> {
                 let Some(rest) = key.strip_prefix(namespace).and_then(|r| r.strip_prefix('-')) else {
                     continue;
                 };
-                if key[2..].contains("--") || is_ignored_theme_key(key, namespace) {
+                if key[2..].contains("--") || self.is_ignored_theme_key(key, namespace) {
                     continue;
                 }
                 keys.push(rest);
@@ -269,7 +260,7 @@ impl<'a> Theme<'a> {
     }
 
     pub fn clear_namespace(&mut self, namespace: &str, clear_options: u8) {
-        let ignored = ignored_for(namespace);
+        let ignored = self.ignored_for(namespace);
         self.values.retain(|key, value| {
             !(key.starts_with(namespace)
                 && (clear_options == opts::NONE || value.options & clear_options == clear_options)
@@ -295,7 +286,7 @@ impl<'a> Theme<'a> {
                 None => self.values.get_key_value(*namespace),
             };
             let Some((key, value)) = found else { continue };
-            if is_ignored_theme_key(key, namespace) {
+            if self.is_ignored_theme_key(key, namespace) {
                 continue;
             }
             return Some((key, value));

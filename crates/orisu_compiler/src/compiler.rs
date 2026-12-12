@@ -393,6 +393,7 @@ fn parse_css<'a>(ast: Nodes<'a>, alloc: &'a Allocator, options: &mut Options<'_,
     let mut important = false;
     let mut attributify = None;
     let mut theme = Theme::new();
+    theme.set_ignored(extension.ignored_theme_keys());
     let mut custom_variants: IndexMap<&'a str, CustomVariant<'a>> = IndexMap::new();
     let mut custom_variant_dependencies: IndexMap<&'a str, IndexSet<&'a str>> = IndexMap::new();
     let mut first_theme_rule: Option<&'a str> = None;

@@ -2,7 +2,7 @@ use crate::design_system::Session;
 use orisu_allocator::Allocator;
 use orisu_registry::utilities::Utilities;
 use orisu_registry::variants::Variants;
-use orisu_theme::Theme;
+use orisu_theme::{IgnoredKeys, Theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DiagnosticHint {
@@ -40,6 +40,10 @@ pub trait Extension<'a> {
 
     fn diagnostic_hint(&self, _hint: DiagnosticHint) -> &'a str {
         ""
+    }
+
+    fn ignored_theme_keys(&self) -> IgnoredKeys {
+        &[]
     }
 
     /// For an internal variable declaration, the sibling property holding the same value, if any.

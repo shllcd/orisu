@@ -15,11 +15,29 @@ use orisu_compiler::design_system::Session;
 use orisu_compiler::extension::{DiagnosticHint, Extension};
 use orisu_registry::utilities::{Registrar, Utilities};
 use orisu_registry::variants::Variants;
-use orisu_theme::Theme;
+use orisu_theme::{IgnoredKeys, Theme};
 
 pub use owned::OwnedCompiler;
 
 const BANNER: &str = "! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com ";
+
+const IGNORED_THEME_KEYS: IgnoredKeys = &[
+    ("--font", &["--font-weight", "--font-size"]),
+    ("--inset", &["--inset-shadow", "--inset-ring"]),
+    (
+        "--text",
+        &[
+            "--text-color",
+            "--text-decoration-color",
+            "--text-decoration-thickness",
+            "--text-indent",
+            "--text-shadow",
+            "--text-underline-offset",
+        ],
+    ),
+    ("--grid-column", &["--grid-column-start", "--grid-column-end"]),
+    ("--grid-row", &["--grid-row-start", "--grid-row-end"]),
+];
 
 /// Tailwind CSS 4.3.5 on top of the orisu compiler.
 pub struct Tailwind;
@@ -57,6 +75,10 @@ impl<'a> Extension<'a> for Tailwind {
             ("@plugin" | "@config", _) => Some(""),
             _ => None,
         }
+    }
+
+    fn ignored_theme_keys(&self) -> IgnoredKeys {
+        IGNORED_THEME_KEYS
     }
 
     fn variable_property<'p>(&self, property: &'p str) -> Option<&'p str> {
