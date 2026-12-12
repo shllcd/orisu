@@ -452,6 +452,7 @@ pub enum BareValue {
     Ms,
     Spacing,
     Repeat,
+    Angle,
 }
 
 fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<&'a str> {
@@ -464,6 +465,16 @@ fn bare_value<'a>(kind: BareValue, cx: &Cx<'a, '_>, named: Named<'a>) -> Option<
         BareValue::Ms => is_positive_integer(named.value).then(|| cx.cat(&[named.value, "ms"])),
         BareValue::Spacing => cx.spacing(named.value, false),
         BareValue::Repeat => is_strict_positive_integer(named.value).then(|| cx.cat(&["repeat(", named.value, ", minmax(0, 1fr))"])),
+        BareValue::Angle => {
+            if !is_positive_integer(named.value) {
+                return None;
+            }
+            Some(match js_number(named.value) {
+                0.0 => "0deg",
+                1.0 => "1deg",
+                _ => cx.cat(&["calc(1deg * ", named.value, ")"]),
+            })
+        }
     }
 }
 
@@ -645,6 +656,23 @@ impl<'a> Functional<'a> {
 
     pub fn bare_kind(mut self, kind: BareValue) -> Self {
         self.handle_bare_value = Some(Box::new(move |cx, named| bare_value(kind, cx, named)));
+        self
+    }
+
+    pub fn negative_bare_kind(mut self, kind: BareValue) -> Self {
+        self.handle_negative_bare_value = Some(Box::new(move |cx, named| match kind {
+            BareValue::Angle => {
+                if !is_positive_integer(named.value) {
+                    return None;
+                }
+                Some(match js_number(named.value) {
+                    0.0 => "0deg",
+                    1.0 => "-1deg",
+                    _ => cx.cat(&["calc(1deg * -", named.value, ")"]),
+                })
+            }
+            _ => bare_value(kind, cx, named),
+        }));
         self
     }
 

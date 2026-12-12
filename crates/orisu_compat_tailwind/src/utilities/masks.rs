@@ -2,8 +2,8 @@ use super::{POSITIONS, REPEATS, Stop, arbitrary_type};
 use orisu_allocator::Vec;
 use orisu_ast::{Node, Nodes};
 use orisu_candidate::{Candidate, CandidateKind, UtilityValue};
-use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer, js_number};
-use orisu_registry::utilities::{Cx, DefaultValue, Functional, Named, PERCENT_STEPS_OF_5, Registrar, Suggest};
+use orisu_parser::infer::{DataType, infer_data_type, is_positive_integer};
+use orisu_registry::utilities::{BareValue, Cx, DefaultValue, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest, template_nodes};
 
 const MASK_IMAGE: &str = "var(--tw-mask-linear), var(--tw-mask-radial), var(--tw-mask-conic)";
 const ANGLES: [&str; 9] = ["0", "1", "2", "3", "6", "12", "45", "90", "180"];
@@ -12,81 +12,60 @@ fn drop_last(value: &str) -> &str {
     value.char_indices().next_back().map_or("", |(i, _)| &value[..i])
 }
 
+const MASK_GRADIENT_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-mask-linear", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-radial", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-conic", Some("linear-gradient(#fff, #fff)"), None),
+];
+
+const MASK_EDGE_PROPERTIES: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-mask-left", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-right", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-bottom", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-top", Some("linear-gradient(#fff, #fff)"), None),
+];
+
+const MASK_LINEAR_ALL: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-mask-linear", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-radial", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-conic", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-linear-position", Some("0deg"), None),
+    ("--tw-mask-linear-from-position", Some("0%"), None),
+    ("--tw-mask-linear-to-position", Some("100%"), None),
+    ("--tw-mask-linear-from-color", Some("black"), None),
+    ("--tw-mask-linear-to-color", Some("transparent"), None),
+];
+
+const MASK_RADIAL_ALL: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-mask-linear", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-radial", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-conic", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-radial-from-position", Some("0%"), None),
+    ("--tw-mask-radial-to-position", Some("100%"), None),
+    ("--tw-mask-radial-from-color", Some("black"), None),
+    ("--tw-mask-radial-to-color", Some("transparent"), None),
+    ("--tw-mask-radial-shape", Some("ellipse"), None),
+    ("--tw-mask-radial-size", Some("farthest-corner"), None),
+    ("--tw-mask-radial-position", Some("center"), None),
+];
+
+const MASK_CONIC_ALL: &[(&str, Option<&str>, Option<&str>)] = &[
+    ("--tw-mask-linear", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-radial", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-conic", Some("linear-gradient(#fff, #fff)"), None),
+    ("--tw-mask-conic-position", Some("0deg"), None),
+    ("--tw-mask-conic-from-position", Some("0%"), None),
+    ("--tw-mask-conic-to-position", Some("100%"), None),
+    ("--tw-mask-conic-from-color", Some("black"), None),
+    ("--tw-mask-conic-to-color", Some("transparent"), None),
+];
+
 fn mask_properties_gradient<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-mask-linear", Some("linear-gradient(#fff, #fff)"), None),
-        cx.property("--tw-mask-radial", Some("linear-gradient(#fff, #fff)"), None),
-        cx.property("--tw-mask-conic", Some("linear-gradient(#fff, #fff)"), None),
-    ])
+    template_nodes(cx, MASK_GRADIENT_PROPERTIES, &[], "").into_iter().next().unwrap()
 }
 
 fn mask_properties_edge<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-mask-left", Some("linear-gradient(#fff, #fff)"), None),
-        cx.property("--tw-mask-right", Some("linear-gradient(#fff, #fff)"), None),
-        cx.property("--tw-mask-bottom", Some("linear-gradient(#fff, #fff)"), None),
-        cx.property("--tw-mask-top", Some("linear-gradient(#fff, #fff)"), None),
-    ])
-}
-
-fn mask_properties_linear<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-mask-linear-position", Some("0deg"), None),
-        cx.property("--tw-mask-linear-from-position", Some("0%"), None),
-        cx.property("--tw-mask-linear-to-position", Some("100%"), None),
-        cx.property("--tw-mask-linear-from-color", Some("black"), None),
-        cx.property("--tw-mask-linear-to-color", Some("transparent"), None),
-    ])
-}
-
-fn mask_properties_radial<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-mask-radial-from-position", Some("0%"), None),
-        cx.property("--tw-mask-radial-to-position", Some("100%"), None),
-        cx.property("--tw-mask-radial-from-color", Some("black"), None),
-        cx.property("--tw-mask-radial-to-color", Some("transparent"), None),
-        cx.property("--tw-mask-radial-shape", Some("ellipse"), None),
-        cx.property("--tw-mask-radial-size", Some("farthest-corner"), None),
-        cx.property("--tw-mask-radial-position", Some("center"), None),
-    ])
-}
-
-fn mask_properties_conic<'a>(cx: &Cx<'a, '_>) -> Node<'a> {
-    cx.at_root([
-        cx.property("--tw-mask-conic-position", Some("0deg"), None),
-        cx.property("--tw-mask-conic-from-position", Some("0%"), None),
-        cx.property("--tw-mask-conic-to-position", Some("100%"), None),
-        cx.property("--tw-mask-conic-from-color", Some("black"), None),
-        cx.property("--tw-mask-conic-to-color", Some("transparent"), None),
-    ])
-}
-
-fn bare_angle<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    if !is_positive_integer(n.value) {
-        return None;
-    }
-    let n_value = js_number(n.value);
-    Some(if n_value == 0.0 {
-        "0deg"
-    } else if n_value == 1.0 {
-        "1deg"
-    } else {
-        cx.cat(&["calc(1deg * ", n.value, ")"])
-    })
-}
-
-fn negative_bare_angle<'a>(cx: &Cx<'a, '_>, n: Named<'a>) -> Option<&'a str> {
-    if !is_positive_integer(n.value) {
-        return None;
-    }
-    let n_value = js_number(n.value);
-    Some(if n_value == 0.0 {
-        "0deg"
-    } else if n_value == 1.0 {
-        "-1deg"
-    } else {
-        cx.cat(&["calc(1deg * -", n.value, ")"])
-    })
+    template_nodes(cx, MASK_EDGE_PROPERTIES, &[], "").into_iter().next().unwrap()
 }
 
 fn resolve_stop<'a>(cx: &Cx<'a, '_>, candidate: &Candidate<'a>) -> Option<(&'a str, Stop)> {
@@ -223,7 +202,7 @@ fn mask_shape_stop<'a>(
     r: &mut Registrar<'a, '_>,
     shape: &str,
     stop: &str,
-    properties: impl for<'t> Fn(&Cx<'a, 't>) -> Node<'a> + Send + Sync + 'a,
+    properties: &'static [(&'static str, Option<&'static str>, Option<&'static str>)],
     stops: &'static str,
     function: &str,
 ) {
@@ -232,22 +211,13 @@ fn mask_shape_stop<'a>(
     let image = r.cat(&[function, "(var(", stops_var, "))"]);
     let color = r.cat(&[var, "-", stop, "-color"]);
     let position = r.cat(&[var, "-", stop, "-position"]);
+    let head = r.decls(&[("mask-image", MASK_IMAGE), ("mask-composite", "intersect"), (stops_var, stops), (var, image)]);
+    let color_decls = r.decls(&[(color, "{value}")]);
+    let position_decls = r.decls(&[(position, "{value}")]);
     mask_stop(r, &format!("mask-{shape}-{stop}"), move |cx, v, stop| {
-        Some(cx.nodes([
-            mask_properties_gradient(cx),
-            properties(cx),
-            cx.decl("mask-image", MASK_IMAGE),
-            cx.decl("mask-composite", "intersect"),
-            cx.decl(stops_var, stops),
-            cx.decl(var, image),
-            cx.decl(
-                match stop {
-                    Stop::Color => color,
-                    Stop::Position => position,
-                },
-                v,
-            ),
-        ]))
+        let mut nodes = template_nodes(cx, properties, head, "");
+        nodes.extend(template_nodes(cx, &[], if matches!(stop, Stop::Color) { color_decls } else { position_decls }, v));
+        Some(nodes)
     });
 }
 
@@ -305,25 +275,24 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
 
     r.functional(
         "mask-linear",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                mask_properties_gradient(cx),
-                mask_properties_linear(cx),
-                cx.decl("mask-image", MASK_IMAGE),
-                cx.decl("mask-composite", "intersect"),
-                cx.decl("--tw-mask-linear", "linear-gradient(var(--tw-mask-linear-stops, var(--tw-mask-linear-position)))"),
-                cx.decl("--tw-mask-linear-position", v),
-            ]))
-        })
+        Functional::template(
+            MASK_LINEAR_ALL,
+            &[
+                ("mask-image", MASK_IMAGE),
+                ("mask-composite", "intersect"),
+                ("--tw-mask-linear", "linear-gradient(var(--tw-mask-linear-stops, var(--tw-mask-linear-position)))"),
+                ("--tw-mask-linear-position", "{value}"),
+            ],
+        )
         .negative()
         .default_value(DefaultValue::Null)
-        .bare(bare_angle)
-        .negative_bare(negative_bare_angle),
+        .bare_kind(BareValue::Angle)
+        .negative_bare_kind(BareValue::Angle),
     );
     r.suggest("mask-linear", vec![Suggest::values(&ANGLES).negative(true)]);
     const LINEAR_STOPS: &str = "var(--tw-mask-linear-position), var(--tw-mask-linear-from-color) var(--tw-mask-linear-from-position), var(--tw-mask-linear-to-color) var(--tw-mask-linear-to-position)";
     for stop in ["from", "to"] {
-        mask_shape_stop(r, "linear", stop, mask_properties_linear, LINEAR_STOPS, "linear-gradient");
+        mask_shape_stop(r, "linear", stop, MASK_LINEAR_ALL, LINEAR_STOPS, "linear-gradient");
     }
 
     r.static_decls("mask-circle", &[("--tw-mask-radial-shape", "circle")]);
@@ -337,43 +306,41 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.functional("mask-radial-at", Functional::decl("--tw-mask-radial-position").default_value(DefaultValue::Null));
     r.functional(
         "mask-radial",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                mask_properties_gradient(cx),
-                mask_properties_radial(cx),
-                cx.decl("mask-image", MASK_IMAGE),
-                cx.decl("mask-composite", "intersect"),
-                cx.decl("--tw-mask-radial", "radial-gradient(var(--tw-mask-radial-stops, var(--tw-mask-radial-size)))"),
-                cx.decl("--tw-mask-radial-size", v),
-            ]))
-        })
+        Functional::template(
+            MASK_RADIAL_ALL,
+            &[
+                ("mask-image", MASK_IMAGE),
+                ("mask-composite", "intersect"),
+                ("--tw-mask-radial", "radial-gradient(var(--tw-mask-radial-stops, var(--tw-mask-radial-size)))"),
+                ("--tw-mask-radial-size", "{value}"),
+            ],
+        )
         .default_value(DefaultValue::Null),
     );
     const RADIAL_STOPS: &str = "var(--tw-mask-radial-shape) var(--tw-mask-radial-size) at var(--tw-mask-radial-position), var(--tw-mask-radial-from-color) var(--tw-mask-radial-from-position), var(--tw-mask-radial-to-color) var(--tw-mask-radial-to-position)";
     for stop in ["from", "to"] {
-        mask_shape_stop(r, "radial", stop, mask_properties_radial, RADIAL_STOPS, "radial-gradient");
+        mask_shape_stop(r, "radial", stop, MASK_RADIAL_ALL, RADIAL_STOPS, "radial-gradient");
     }
 
     r.functional(
         "mask-conic",
-        Functional::new(|cx, v, _| {
-            Some(cx.nodes([
-                mask_properties_gradient(cx),
-                mask_properties_conic(cx),
-                cx.decl("mask-image", MASK_IMAGE),
-                cx.decl("mask-composite", "intersect"),
-                cx.decl("--tw-mask-conic", "conic-gradient(var(--tw-mask-conic-stops, var(--tw-mask-conic-position)))"),
-                cx.decl("--tw-mask-conic-position", v),
-            ]))
-        })
+        Functional::template(
+            MASK_CONIC_ALL,
+            &[
+                ("mask-image", MASK_IMAGE),
+                ("mask-composite", "intersect"),
+                ("--tw-mask-conic", "conic-gradient(var(--tw-mask-conic-stops, var(--tw-mask-conic-position)))"),
+                ("--tw-mask-conic-position", "{value}"),
+            ],
+        )
         .negative()
         .default_value(DefaultValue::Null)
-        .bare(bare_angle)
-        .negative_bare(negative_bare_angle),
+        .bare_kind(BareValue::Angle)
+        .negative_bare_kind(BareValue::Angle),
     );
     r.suggest("mask-conic", vec![Suggest::values(&ANGLES).negative(true)]);
     const CONIC_STOPS: &str = "from var(--tw-mask-conic-position), var(--tw-mask-conic-from-color) var(--tw-mask-conic-from-position), var(--tw-mask-conic-to-color) var(--tw-mask-conic-to-position)";
     for stop in ["from", "to"] {
-        mask_shape_stop(r, "conic", stop, mask_properties_conic, CONIC_STOPS, "conic-gradient");
+        mask_shape_stop(r, "conic", stop, MASK_CONIC_ALL, CONIC_STOPS, "conic-gradient");
     }
 }
