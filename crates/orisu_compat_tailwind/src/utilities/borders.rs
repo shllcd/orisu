@@ -1,6 +1,6 @@
 use super::{arbitrary_type, bare_px};
 use orisu_allocator::Vec;
-use orisu_ast::Node;
+use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer};
 use orisu_registry::utilities::{Cx, DefaultValue, Functional, Registrar, Suggest};
@@ -87,7 +87,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             &name,
             Functional::new(move |cx, v, _| {
                 let mut nodes = Vec::with_capacity_in(5 + styles.len(), cx.alloc);
-                nodes.push(cx.decl("--tw-sort", sort));
+                nodes.push(cx.decl(SORT_PROPERTY, sort));
                 nodes.push(border_properties(cx));
                 nodes.push(cx.decl(reverse, "0"));
                 nodes.extend(styles.iter().map(|s| cx.decl(s, "var(--tw-border-style)")));
@@ -120,7 +120,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
             Some(cx.nodes([Node::Rule {
                 selector: NOT_LAST_CHILD,
                 nodes: cx.nodes([
-                    cx.decl("--tw-sort", "divide-style"),
+                    cx.decl(SORT_PROPERTY, "divide-style"),
                     cx.decl("--tw-border-style", style),
                     cx.decl("border-style", style),
                 ]),

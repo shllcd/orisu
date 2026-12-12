@@ -4,7 +4,7 @@
 use crate::attributify::{resolve, retarget};
 use crate::design_system::{DesignSystem, ExtensionRef, Session};
 use orisu_allocator::{AllocExt, Allocator, ArenaString, CloneIn, Vec};
-use orisu_ast::{Node, Nodes};
+use orisu_ast::{Node, Nodes, SORT_PROPERTY};
 use orisu_candidate::{Candidate, CandidateKind};
 use orisu_optimizer::Fragment;
 use orisu_parser::compare::compare;
@@ -265,19 +265,19 @@ fn property_sort<'a>(nodes: &[Node<'_>], alloc: &'a Allocator, extension: Extens
     let mut order: SmallVec<[u16; 8]> = SmallVec::new();
     let mut count = 0;
     let mut queue: VecDeque<&Node<'_>> = nodes.iter().collect();
-    let mut seen_tw_sort = false;
+    let mut seen_sort = false;
     while let Some(node) = queue.pop_front() {
         match node {
             Node::Decl { property, value: Some(value), .. } => {
                 count += 1;
-                if seen_tw_sort {
+                if seen_sort {
                     continue;
                 }
-                if *property == "--tw-sort"
+                if *property == SORT_PROPERTY
                     && let Some(idx) = extension.property_order(value)
                 {
                     order.push(idx);
-                    seen_tw_sort = true;
+                    seen_sort = true;
                     continue;
                 }
                 if let Some(idx) = extension.property_order(property) {

@@ -1,5 +1,5 @@
 use super::{FRAC, NEG, NEG_FRAC, PLAIN, bare_deg, bare_integer, bare_percent, bare_strict_integer_repeat, spacing_bare};
-use orisu_ast::Node;
+use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::compare::{Direction, compare_breakpoints, dimension};
 use orisu_parser::infer::{DataType, infer_data_type, is_length, is_multiple_of_quarter, is_positive_integer};
@@ -299,7 +299,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         ("max", "max-content"),
         ("fit", "fit-content"),
     ] {
-        r.static_decls(&format!("size-{key}"), &[("--tw-sort", "size"), ("width", value), ("height", value)]);
+        r.static_decls(&format!("size-{key}"), &[(SORT_PROPERTY, "size"), ("width", value), ("height", value)]);
         r.static_decls(&format!("w-{key}"), &[("width", value)]);
         r.static_decls(&format!("h-{key}"), &[("height", value)]);
         r.static_decls(&format!("min-w-{key}"), &[("min-width", value)]);
@@ -307,7 +307,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
         r.static_decls(&format!("max-w-{key}"), &[("max-width", value)]);
         r.static_decls(&format!("max-h-{key}"), &[("max-height", value)]);
     }
-    r.static_decls("size-auto", &[("--tw-sort", "size"), ("width", "auto"), ("height", "auto")]);
+    r.static_decls("size-auto", &[(SORT_PROPERTY, "size"), ("width", "auto"), ("height", "auto")]);
     r.static_decls("w-auto", &[("width", "auto")]);
     r.static_decls("h-auto", &[("height", "auto")]);
     r.static_decls("min-w-auto", &[("min-width", "auto")]);
@@ -325,7 +325,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_decls("max-h-none", &[("max-height", "none")]);
 
     r.spacing("size", &["--size", "--spacing"], FRAC, |cx, v| {
-        Some(cx.nodes([cx.decl("--tw-sort", "size"), cx.decl("width", v), cx.decl("height", v)]))
+        Some(cx.nodes([cx.decl(SORT_PROPERTY, "size"), cx.decl("width", v), cx.decl("height", v)]))
     });
     for (name, namespaces, property) in [
         ("w", &["--width", "--spacing", "--container"][..], "width"),
@@ -385,7 +385,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.static_fn("container", |cx, _| {
         let mut breakpoints: std::vec::Vec<&str> = cx.theme.namespace("--breakpoint").into_iter().map(|(_, v)| v).collect();
         breakpoints.sort_by(|a, z| compare_breakpoints(a, z, Direction::Asc));
-        let mut decls = cx.nodes([cx.decl("--tw-sort", "--tw-container-component"), cx.decl("width", "100%")]);
+        let mut decls = cx.nodes([cx.decl(SORT_PROPERTY, "--tw-container-component"), cx.decl("width", "100%")]);
         for breakpoint in breakpoints {
             decls.push(Node::AtRule {
                 name: "@media",
@@ -978,7 +978,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
                 Node::Rule {
                     selector: ":where(& > :not(:last-child))",
                     nodes: cx.nodes([
-                        cx.decl("--tw-sort", sort),
+                        cx.decl(SORT_PROPERTY, sort),
                         cx.decl(reverse, "0"),
                         cx.decl(start, if zero { "0" } else { cx.cat(&["calc(", v, start_tail]) }),
                         cx.decl(end, if zero { "0" } else { cx.cat(&["calc(", v, end_tail]) }),
@@ -994,7 +994,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
                 cx.at_root([cx.property(reverse, Some("0"), None)]),
                 Node::Rule {
                     selector: ":where(& > :not(:last-child))",
-                    nodes: cx.nodes([cx.decl("--tw-sort", sort), cx.decl(reverse, "1")]),
+                    nodes: cx.nodes([cx.decl(SORT_PROPERTY, sort), cx.decl(reverse, "1")]),
                 },
             ]))
         });
@@ -1006,7 +1006,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.color("divide", &["--divide-color", "--border-color", "--color"], |cx, v| {
         Some(cx.nodes([Node::Rule {
             selector: ":where(& > :not(:last-child))",
-            nodes: cx.nodes([cx.decl("--tw-sort", "divide-color"), cx.decl("border-color", v)]),
+            nodes: cx.nodes([cx.decl(SORT_PROPERTY, "divide-color"), cx.decl("border-color", v)]),
         }]))
     });
 

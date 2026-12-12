@@ -3,7 +3,7 @@
 
 use indexmap::IndexSet;
 use orisu_allocator::{AllocExt, Allocator, ArenaString, CloneIn};
-use orisu_ast::{Builder, Ctx, Node, Nodes, Source, children_at_mut, node_at};
+use orisu_ast::{Builder, Ctx, Node, Nodes, SORT_PROPERTY, Source, children_at_mut, node_at};
 use orisu_parser::segment::segment;
 use orisu_parser::selector::{self as sp, SNode};
 use orisu_parser::value::extract_used_variables;
@@ -165,7 +165,7 @@ impl<'a, 'c: 'a, 'th: 'c> State<'a, 'c, '_, 'th> {
         match node {
             &Node::Decl { property, value, important } => {
                 let Some(value) = value else { return };
-                if property == "--tw-sort" {
+                if property == SORT_PROPERTY {
                     return;
                 }
                 let is_theme_var = ctx.theme && property.starts_with("--");

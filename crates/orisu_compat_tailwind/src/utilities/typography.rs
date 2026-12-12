@@ -1,5 +1,5 @@
 use super::{NEG, PLAIN, POSITIONS, arbitrary_type};
-use orisu_ast::Node;
+use orisu_ast::{Node, SORT_PROPERTY};
 use orisu_candidate::{CandidateKind, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer, js_number};
 use orisu_registry::utilities::{Functional, Registrar, Suggest};
@@ -191,7 +191,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     r.color("placeholder", &["--placeholder-color", "--color"], |cx, v| {
         Some(cx.nodes([Node::Rule {
             selector: "&::placeholder",
-            nodes: cx.nodes([cx.decl("--tw-sort", "placeholder-color"), cx.decl("color", v)]),
+            nodes: cx.nodes([cx.decl(SORT_PROPERTY, "placeholder-color"), cx.decl("color", v)]),
         }]))
     });
 

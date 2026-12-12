@@ -48,6 +48,9 @@ pub enum Node<'a> {
 
 pub type Nodes<'a> = Vec<'a, Node<'a>>;
 
+/// Internal declaration a utility handler emits to pin its sort key; stripped before printing.
+pub const SORT_PROPERTY: &str = "--orisu-sort";
+
 #[derive(Clone, Copy)]
 pub struct Builder<'a> {
     pub alloc: &'a Allocator,

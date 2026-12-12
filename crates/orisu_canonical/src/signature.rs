@@ -4,7 +4,7 @@
 use super::fold::{canonicalize_calc_expressions, constant_fold, constant_fold_declaration, expand_declaration, locale_compare};
 use super::{Canon, Signature, ValueKey, collect_declarations, features, hash_signature};
 use orisu_allocator::{AllocExt, Allocator, Vec};
-use orisu_ast::{Node, Nodes, clone_in, to_css, walk_mut};
+use orisu_ast::{Node, Nodes, SORT_PROPERTY, clone_in, to_css, walk_mut};
 use orisu_candidate::print::print_arbitrary_value;
 use orisu_compiler::compile::compile_entries;
 use orisu_compiler::compiler::replace_applies;
@@ -193,7 +193,7 @@ impl<'a> Canon<'a, '_> {
         let mut i = 0;
         while i < nodes.len() {
             match &mut nodes[i] {
-                Node::Decl { value: None, .. } | Node::Decl { property: "--tw-sort", .. } | Node::Comment(_) => {
+                Node::Decl { value: None, .. } | Node::Decl { property: SORT_PROPERTY, .. } | Node::Comment(_) => {
                     nodes.remove(i);
                     continue;
                 }

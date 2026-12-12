@@ -1,5 +1,5 @@
 use super::{POSITIONS, REPEATS, Stop, arbitrary_type};
-use orisu_ast::{Node, Nodes};
+use orisu_ast::{Node, Nodes, SORT_PROPERTY};
 use orisu_candidate::{Candidate, CandidateKind, Modifier, UtilityValue};
 use orisu_parser::infer::{DataType, is_positive_integer};
 use orisu_registry::utilities::{Cx, Functional, PERCENT_STEPS_OF_5, Registrar, Suggest};
@@ -267,7 +267,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     gradient_stop(r, "from", |cx, v, stop| match stop {
         Stop::Color => Some(cx.nodes([
             gradient_stop_properties(cx),
-            cx.decl("--tw-sort", "--tw-gradient-from"),
+            cx.decl(SORT_PROPERTY, "--tw-gradient-from"),
             cx.decl("--tw-gradient-from", v),
             cx.decl("--tw-gradient-stops", GRADIENT_STOPS),
         ])),
@@ -277,7 +277,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     gradient_stop(r, "via", |cx, v, stop| match stop {
         Stop::Color => Some(cx.nodes([
             gradient_stop_properties(cx),
-            cx.decl("--tw-sort", "--tw-gradient-via"),
+            cx.decl(SORT_PROPERTY, "--tw-gradient-via"),
             cx.decl("--tw-gradient-via", v),
             cx.decl("--tw-gradient-via-stops", GRADIENT_VIA_STOPS),
             cx.decl("--tw-gradient-stops", "var(--tw-gradient-via-stops)"),
@@ -287,7 +287,7 @@ pub(super) fn register<'a>(r: &mut Registrar<'a, '_>) {
     gradient_stop(r, "to", |cx, v, stop| match stop {
         Stop::Color => Some(cx.nodes([
             gradient_stop_properties(cx),
-            cx.decl("--tw-sort", "--tw-gradient-to"),
+            cx.decl(SORT_PROPERTY, "--tw-gradient-to"),
             cx.decl("--tw-gradient-to", v),
             cx.decl("--tw-gradient-stops", GRADIENT_STOPS),
         ])),
