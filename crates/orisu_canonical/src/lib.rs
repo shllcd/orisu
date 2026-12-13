@@ -3,9 +3,12 @@
 
 mod convert;
 mod fold;
+pub mod owned;
 mod signature;
 mod utility;
 mod variant;
+
+pub use owned::OwnedCompiler;
 
 pub use convert::{key_path_to_css_property, to_key_path};
 

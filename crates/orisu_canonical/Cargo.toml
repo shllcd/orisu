@@ -18,3 +18,4 @@ blake3.workspace = true
 indexmap.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+self_cell.workspace = true

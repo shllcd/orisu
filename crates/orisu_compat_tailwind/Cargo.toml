@@ -17,6 +17,5 @@ orisu_registry.workspace = true
 orisu_theme.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 rustc-hash.workspace = true
-self_cell.workspace = true
 serde.workspace = true
 serde_json.workspace = true
