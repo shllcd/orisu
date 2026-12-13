@@ -9,9 +9,9 @@ use crate::extractor::pre_processors::pre_process;
 use crate::extractor::{Extracted, Extractor};
 use crate::glob::optimize_patterns;
 use crate::manifest;
+use crate::scanner::auto_source_detection::IgnoreRules;
 use crate::scanner::detect_sources::resolve_globs;
 use crate::scanner::sources::{PublicSourceEntry, SourceEntry, inside_git_repo, public_source_entries_to_private_source_entries};
-use auto_source_detection::BINARY_EXTENSIONS_GLOB;
 use bstr::ByteSlice;
 use fast_glob::glob_match;
 use orisu_candidate::attributify::Attributify;
@@ -30,6 +30,7 @@ pub enum ChangedContent {
 
 #[derive(Debug, Clone, Default)]
 pub struct Scanner {
+    ignore_rules: Arc<IgnoreRules>,
     sources: Vec<SourceEntry>,
     walker: Option<WalkBuilder>,
     /// Manifests of installed libraries whose sources are not scanned.
@@ -54,6 +55,10 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn new(sources: Vec<PublicSourceEntry>) -> Self {
+        Self::new_with_ignore_rules(sources, IgnoreRules::builtin())
+    }
+
+    pub fn new_with_ignore_rules(sources: Vec<PublicSourceEntry>, ignore_rules: IgnoreRules) -> Self {
         let mut manifests = Vec::new();
         let sources = sources
             .into_iter()
@@ -67,9 +72,9 @@ impl Scanner {
                 None => true,
             })
             .collect();
-        let sources = public_source_entries_to_private_source_entries(sources);
-        let walker = create_walker(&sources, None);
-        Self { sources, walker, manifests, ..Default::default() }
+        let sources = public_source_entries_to_private_source_entries(sources, &ignore_rules);
+        let walker = create_walker(&sources, None, &ignore_rules);
+        Self { ignore_rules: Arc::new(ignore_rules), sources, walker, manifests, ..Default::default() }
     }
 
     /// Also extracts markup attributes as attributify candidates.
@@ -164,7 +169,8 @@ impl Scanner {
         }
 
         if !unknown_files.is_empty()
-            && let Some(walker) = create_walker(&self.sources, Some(unknown_files.iter().map(|(file, _)| file.clone()).collect()))
+            && let Some(walker) =
+                create_walker(&self.sources, Some(unknown_files.iter().map(|(file, _)| file.clone()).collect()), &self.ignore_rules)
         {
             for entry in walker.build().filter_map(Result::ok) {
                 let path = entry.path();
@@ -221,7 +227,7 @@ impl Scanner {
         for source in &self.sources {
             match source {
                 SourceEntry::Auto { base } | SourceEntry::External { base } => {
-                    globs.extend(resolve_globs(base.to_path_buf(), &self.dirs, &self.extensions));
+                    globs.extend(resolve_globs(base.to_path_buf(), &self.dirs, &self.extensions, &self.ignore_rules));
                 }
                 SourceEntry::Pattern { .. } => globs.push(source.into()),
                 SourceEntry::Ignored { .. } => {}
@@ -538,7 +544,7 @@ fn walk_parallel(walker: &mut WalkBuilder) -> Vec<WalkEntry> {
 
 /// Sets up a walker over all source roots with the default ignore rules, the `.gitignore` files and the source patterns.
 /// With `targets`, the walk only enters directories that contain one of them.
-fn create_walker(sources: &[SourceEntry], targets: Option<Vec<PathBuf>>) -> Option<WalkBuilder> {
+fn create_walker(sources: &[SourceEntry], targets: Option<Vec<PathBuf>>, ignore_rules: &IgnoreRules) -> Option<WalkBuilder> {
     let mut roots: Vec<&PathBuf> = vec![];
     let mut ignores: Vec<(&PathBuf, Vec<String>)> = vec![];
     let mut emit = |base, pattern| match ignores.last_mut() {
@@ -561,7 +567,7 @@ fn create_walker(sources: &[SourceEntry], targets: Option<Vec<PathBuf>>) -> Opti
             SourceEntry::External { base } => {
                 roots.push(base);
                 emit(base, "!/**/*".to_owned());
-                emit(base, BINARY_EXTENSIONS_GLOB.clone());
+                emit(base, ignore_rules.binary_glob().to_owned());
             }
         }
     }
@@ -576,7 +582,7 @@ fn create_walker(sources: &[SourceEntry], targets: Option<Vec<PathBuf>>) -> Opti
         }
     }
 
-    for ignore in auto_source_detection::RULES.iter() {
+    for ignore in ignore_rules.rules() {
         builder.add_gitignore(ignore.clone());
     }
 

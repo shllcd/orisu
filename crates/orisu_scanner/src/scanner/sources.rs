@@ -4,7 +4,7 @@ use orisu_ignore::gitignore::Gitignore;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Component, Path, PathBuf};
 
-use super::auto_source_detection::is_ignored_content_dir;
+use super::auto_source_detection::IgnoreRules;
 
 #[derive(Debug, Clone)]
 pub struct PublicSourceEntry {
@@ -271,7 +271,7 @@ fn path_to_posix_string(path: &Path) -> String {
 /// ```
 ///
 /// 3. Convert to private SourceEntry, turning auto sources ignored by a `.gitignore` into external ones
-pub fn public_source_entries_to_private_source_entries(sources: Vec<PublicSourceEntry>) -> Vec<SourceEntry> {
+pub fn public_source_entries_to_private_source_entries(sources: Vec<PublicSourceEntry>, ignore: &IgnoreRules) -> Vec<SourceEntry> {
     let expanded_globs = sources
         .into_iter()
         .flat_map(|source| {
@@ -299,7 +299,7 @@ pub fn public_source_entries_to_private_source_entries(sources: Vec<PublicSource
     let sources = expanded_globs
         .into_iter()
         .map(|public_source| {
-            let mut source: SourceEntry = public_source.into();
+            let mut source = classify(public_source, ignore);
 
             if let SourceEntry::Auto { ref base } = source {
                 let inside_git_repo = inside_git_repo(base);
@@ -335,24 +335,28 @@ pub fn public_source_entries_to_private_source_entries(sources: Vec<PublicSource
     expand_restricted_patterns(sources)
 }
 
+fn classify(value: PublicSourceEntry, ignore: &IgnoreRules) -> SourceEntry {
+    if value.negated {
+        return SourceEntry::Ignored { base: value.base.into(), pattern: value.pattern };
+    }
+
+    let auto = value.pattern == "/**/*" || PathBuf::from(&value.base).join(&value.pattern).is_dir();
+
+    if !auto {
+        return SourceEntry::Pattern { base: value.base.into(), pattern: value.pattern };
+    }
+
+    let inside_ignored_content_dir = Path::new(&value.base).components().any(|part| ignore.is_ignored_content_dir(part.as_os_str()));
+
+    match inside_ignored_content_dir {
+        false => SourceEntry::Auto { base: value.base.into() },
+        true => SourceEntry::External { base: value.base.into() },
+    }
+}
+
 impl From<PublicSourceEntry> for SourceEntry {
     fn from(value: PublicSourceEntry) -> Self {
-        if value.negated {
-            return SourceEntry::Ignored { base: value.base.into(), pattern: value.pattern };
-        }
-
-        let auto = value.pattern == "/**/*" || PathBuf::from(&value.base).join(&value.pattern).is_dir();
-
-        if !auto {
-            return SourceEntry::Pattern { base: value.base.into(), pattern: value.pattern };
-        }
-
-        let inside_ignored_content_dir = Path::new(&value.base).components().any(|part| is_ignored_content_dir(part.as_os_str()));
-
-        match inside_ignored_content_dir {
-            false => SourceEntry::Auto { base: value.base.into() },
-            true => SourceEntry::External { base: value.base.into() },
-        }
+        classify(value, &IgnoreRules::builtin())
     }
 }
 

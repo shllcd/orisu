@@ -1,14 +1,10 @@
 use crate::GlobEntry;
-use crate::scanner::auto_source_detection::{is_ignored_content_dir, list};
+use crate::scanner::auto_source_detection::{IgnoreRules, is_ignored_content_dir};
 use globwalk::DirEntry;
 use rustc_hash::FxHashSet;
 use std::cmp::Ordering;
 use std::path::PathBuf;
-use std::sync;
 use walkdir::WalkDir;
-
-static KNOWN_EXTENSIONS: sync::LazyLock<Vec<&'static str>> =
-    sync::LazyLock::new(|| list(include_str!("fixtures/template-extensions.txt")).collect());
 
 /// The directory of static assets below a base, which like in Tailwind gets no deep glob of its own.
 const STATIC_DIR: &str = "public";
@@ -21,8 +17,8 @@ fn sort_by_dir_and_name(a: &DirEntry, z: &DirEntry) -> Ordering {
     }
 }
 
-pub fn resolve_globs(base: PathBuf, dirs: &FxHashSet<PathBuf>, extensions: &FxHashSet<String>) -> Vec<GlobEntry> {
-    let mut found_extensions: FxHashSet<String> = FxHashSet::from_iter(KNOWN_EXTENSIONS.iter().map(|x| x.to_string()));
+pub fn resolve_globs(base: PathBuf, dirs: &FxHashSet<PathBuf>, extensions: &FxHashSet<String>, ignore: &IgnoreRules) -> Vec<GlobEntry> {
+    let mut found_extensions: FxHashSet<String> = FxHashSet::from_iter(ignore.template_extensions().iter().cloned());
     found_extensions.extend(extensions.iter().cloned());
 
     let static_dir = base.join(STATIC_DIR);
