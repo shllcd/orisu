@@ -766,6 +766,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "orisu_compat_unocss"
+version = "0.1.0"
+dependencies = [
+ "orisu_allocator",
+ "orisu_ast",
+ "orisu_candidate",
+ "orisu_canonical",
+ "orisu_compiler",
+ "orisu_registry",
+ "orisu_theme",
+]
+
+[[package]]
 name = "orisu_compiler"
 version = "0.1.0"
 dependencies = [

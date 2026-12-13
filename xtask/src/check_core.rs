@@ -3,11 +3,11 @@ use std::path::Path;
 
 use crate::harness::root;
 
-const ADAPTERS: &[&str] = &["orisu_compat_tailwind", "orisu_lsp", "orisu_napi"];
+const ADAPTERS: &[&str] = &["orisu_compat_tailwind", "orisu_compat_unocss", "orisu_lsp", "orisu_napi"];
 
 const FORBIDDEN: &[&str] = &["RefCell", "OnceCell", "Cell<", "Cell::", "Rc<", "Rc::", "std::rc", "std::cell"];
 
-const FORBIDDEN_PRESET: &[&str] = &["register_builtin", "orisu_compat_tailwind"];
+const FORBIDDEN_PRESET: &[&str] = &["register_builtin", "orisu_compat_tailwind", "orisu_compat_unocss"];
 
 /// Fails when a core crate uses `RefCell`, `Cell`, `OnceCell` or `Rc`, or references a preset's built-in registration.
 pub fn run() -> Result<(), String> {
