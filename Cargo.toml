@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 orisu_allocator = { path = "crates/orisu_allocator" }
+orisu_simd = { path = "crates/orisu_simd" }
 orisu_ast = { path = "crates/orisu_ast" }
 orisu_parser = { path = "crates/orisu_parser" }
 orisu_theme = { path = "crates/orisu_theme" }

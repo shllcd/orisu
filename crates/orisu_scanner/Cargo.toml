@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 orisu_candidate.workspace = true
 orisu_ignore.workspace = true
+orisu_simd.workspace = true
 bstr = "1.11.3"
 globwalk = "0.9.1"
 rayon.workspace = true

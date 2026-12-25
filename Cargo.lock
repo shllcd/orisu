@@ -716,6 +716,7 @@ name = "orisu_ast"
 version = "0.1.0"
 dependencies = [
  "orisu_allocator",
+ "orisu_simd",
 ]
 
 [[package]]
@@ -779,6 +780,7 @@ dependencies = [
  "orisu_parser",
  "orisu_registry",
  "orisu_theme",
+ "rayon",
  "rustc-hash",
  "smallvec",
 ]
@@ -911,12 +913,17 @@ dependencies = [
  "memchr",
  "orisu_candidate",
  "orisu_ignore",
+ "orisu_simd",
  "rayon",
  "regex",
  "rustc-hash",
  "serde_json",
  "walkdir",
 ]
+
+[[package]]
+name = "orisu_simd"
+version = "0.1.0"
 
 [[package]]
 name = "orisu_theme"
@@ -1275,6 +1282,7 @@ dependencies = [
  "orisu_diagnostics",
  "orisu_merge",
  "orisu_optimizer",
+ "orisu_simd",
  "serde_json",
 ]
 

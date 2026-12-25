@@ -213,7 +213,7 @@ fn close(input: &[u8], open: usize) -> Option<usize> {
 }
 
 fn has_group(input: &[u8]) -> bool {
-    memmem::find(input, b":(").is_some()
+    orisu_ast::bytes::find_subslice(b":(", input).is_some()
 }
 
 fn arrow_follows(rest: &[u8]) -> bool {

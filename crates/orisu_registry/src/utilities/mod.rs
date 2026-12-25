@@ -79,10 +79,17 @@ impl<'a> Cx<'a, '_> {
         Node::AtRule { name: "@property", params: ident, nodes }
     }
 
-    /// `--spacing(value)` for a bare multiple of 0.25 when the theme defines `--spacing`.
+    /// The spacing value for a bare multiple of 0.25 when the theme defines `--spacing`.
     pub fn spacing(&self, value: &'a str, negative: bool) -> Option<&'a str> {
-        self.resolve(None, &["--spacing"]).filter(|v| !v.is_empty())?;
-        is_multiple_of_quarter(value).then(|| self.cat(&["--spacing(", if negative { "-" } else { "" }, value, ")"]))
+        if !is_multiple_of_quarter(value) {
+            return None;
+        }
+        let multiplier = self.resolve(None, &["--spacing"]).filter(|v| !v.is_empty())?;
+        match value {
+            "0" => Some("0px"),
+            "1" if !negative => Some(multiplier),
+            _ => Some(self.cat(&["calc(", multiplier, " * ", if negative { "-" } else { "" }, value, ")"])),
+        }
     }
 
     #[inline]
@@ -142,6 +149,9 @@ const COLOR_KEYWORD_NAMES: [&str; COLOR_KEYWORDS.len()] = {
 };
 
 fn js_percent<'a>(cx: &Cx<'a, '_>, alpha: &'a str) -> &'a str {
+    if alpha.ends_with('%') {
+        return alpha;
+    }
     let n = js_number(alpha);
     if n.is_nan() { alpha } else { cx.cat(&[&format_js_number(n * 100.0), "%"]) }
 }

@@ -19,3 +19,4 @@ indexmap.workspace = true
 rustc-hash.workspace = true
 smallvec.workspace = true
 memchr.workspace = true
+rayon.workspace = true

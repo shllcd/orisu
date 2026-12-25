@@ -15,15 +15,15 @@ Time is per iteration, the minimum over 5 runs. Memory is the process's peak RSS
 
 | Scenario           | Time, Tailwind |    orisu |    UnoCSS | ×Tailwind | ×UnoCSS | Memory, Tailwind |     orisu |   UnoCSS | ×Tailwind | ×UnoCSS |
 | ------------------ | -------------: | -------: | --------: | --------: | ------: | ---------------: | --------: | -------: | --------: | ------: |
-| compile            |         8.7 ms |   1.3 ms |   459.5 µs |      6.5× |    0.3× |         109.8 MB |   75.1 MB |  86.3 MB |      1.5× |    1.1× |
-| scan               |       150.8 ms |  74.7 ms | 1043.0 ms |      2.0× |   14.0× |         155.3 MB |  115.0 MB | 249.2 MB |      1.4× |    2.2× |
-| scan, cached       |                |  16.7 ms |           |           |         |                  |  165.7 MB |          |           |         |
-| build              |        68.2 ms |   9.7 ms |   58.6 ms |      7.1× |    6.1× |         239.1 MB |  148.3 MB | 188.6 MB |      1.6× |    1.3× |
-| cold start         |       235.5 ms |  84.6 ms | 1217.6 ms |      2.8× |   14.4× |         233.7 MB |  142.1 MB | 263.6 MB |      1.6× |    1.9× |
-| HMR                |        17.8 ms | 519.7 µs |           |     34.2× |         |         294.0 MB |  108.3 MB |          |      2.7× |         |
-| HMR, no new class  |       150.1 µs |  11.2 µs |           |     13.4× |         |         173.2 MB |   96.4 MB |          |      1.8× |         |
-| canonicalize, cold |      1057.6 ms |  30.8 ms |           |     34.3× |         |         849.0 MB |  133.5 MB |          |      6.4× |         |
-| canonicalize, warm |         3.7 ms |  66.8 µs |           |     54.8× |         |         471.3 MB |  105.0 MB |          |      4.5× |         |
+| compile            |         8.9 ms |   1.3 ms |   453.1 µs |      6.7× |    0.3× |         110.3 MB |   75.2 MB |  86.6 MB |      1.5× |    1.2× |
+| scan               |       143.1 ms |  67.9 ms |   873.5 ms |      2.1× |   12.9× |         159.4 MB |  114.7 MB | 231.6 MB |      1.4× |    2.0× |
+| scan, cached       |                |  16.1 ms |           |           |         |                  |  163.2 MB |          |           |         |
+| build              |        66.0 ms |   7.1 ms |    57.1 ms |      9.3× |    8.0× |         245.8 MB |  135.8 MB | 187.8 MB |      1.8× |    1.4× |
+| cold start         |       228.4 ms |  77.7 ms |  1054.6 ms |      2.9× |   13.6× |         236.1 MB |  133.9 MB | 258.0 MB |      1.8× |    1.9× |
+| HMR                |        17.4 ms | 514.6 µs |           |     33.8× |         |         314.1 MB |  105.7 MB |          |      3.0× |         |
+| HMR, no new class  |       149.4 µs |  11.1 µs |           |     13.5× |         |         172.3 MB |   94.4 MB |          |      1.8× |         |
+| canonicalize, cold |      1081.2 ms |  24.9 ms |           |     43.5× |         |         987.3 MB |  134.7 MB |          |      7.3× |         |
+| canonicalize, warm |         3.6 ms |  65.7 µs |           |     54.1× |         |         471.0 MB |  104.6 MB |          |      4.5× |         |
 
 Tailwind has no scan cache, so `scan, cached` has no counterpart. UnoCSS has no scan cache, per-change rebuild or
 canonicalization, so it has no row for `scan, cached`, `HMR` and `canonicalize`.

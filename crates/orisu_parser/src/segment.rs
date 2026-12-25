@@ -13,11 +13,25 @@ pub fn segment(input: &str, separator: u8) -> Segments<'_> {
     let bytes = input.as_bytes();
     let mut parts = Segments::new();
     let mut last = 0;
-    for (idx, &byte) in bytes.iter().enumerate() {
-        if byte == separator {
+    if bytes.len() < 16 {
+        for (idx, &byte) in bytes.iter().enumerate() {
+            if byte == separator {
+                parts.push(&input[last..idx]);
+                last = idx + 1;
+            } else if NESTING.has(byte) {
+                return segment_nested(input, separator);
+            }
+        }
+        parts.push(&input[last..]);
+        return parts;
+    }
+    let mut from = 0;
+    while let Some(idx) = NESTING.find_any(separator, bytes, from) {
+        if bytes[idx] == separator {
             parts.push(&input[last..idx]);
             last = idx + 1;
-        } else if NESTING.has(byte) {
+            from = last;
+        } else {
             return segment_nested(input, separator);
         }
     }

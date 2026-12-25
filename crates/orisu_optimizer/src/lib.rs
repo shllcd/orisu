@@ -175,13 +175,14 @@ impl<'a, 'c: 'a, 'th: 'c> State<'a, 'c, '_, 'th> {
                 let record = is_theme_var && !ctx.keyframes;
                 let theme = self.theme;
                 let info = self.values.of(value, theme);
-                if !info.vars.is_empty() {
+                let (vars, fallback) = (info.vars, info.fallback);
+                if !vars.is_empty() {
                     if is_theme_var {
-                        for &variable in info.vars {
+                        for &variable in vars {
                             self.deps.entry(variable).or_default().insert(property);
                         }
                     } else {
-                        for &variable in info.vars {
+                        for &variable in vars {
                             theme.mark_used_variable(variable, self.used);
                         }
                     }
@@ -191,8 +192,7 @@ impl<'a, 'c: 'a, 'th: 'c> State<'a, 'c, '_, 'th> {
                         self.used_keyframes.insert(name);
                     }
                 }
-                let fallback =
-                    info.fallback.filter(|_| self.polyfills & polyfills::COLOR_MIX != 0 && !ctx.supports_color_mix && !ctx.keyframes);
+                let fallback = fallback.filter(|_| self.polyfills & polyfills::COLOR_MIX != 0 && !ctx.supports_color_mix && !ctx.keyframes);
                 let index = parent.len();
                 let declaration = Node::Decl { property, value: Some(value), important };
                 let span = match fallback {

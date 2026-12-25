@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 orisu_allocator.workspace = true
+orisu_simd.workspace = true

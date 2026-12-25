@@ -177,6 +177,9 @@ pub fn parse_candidate<'a, R: Registry<'a> + ?Sized>(input: &'a str, registry: &
     if has_static && !base.contains('[') {
         out.push(candidate(CandidateKind::Static { root: base }));
     }
+    if !has_functional && !base.bytes().any(|b| matches!(b, b'-' | b'[' | b'(' | b'/' | b'@')) {
+        return out;
+    }
 
     let parts = segment(base, b'/');
     if parts.len() > 2 {

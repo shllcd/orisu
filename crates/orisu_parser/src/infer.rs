@@ -603,14 +603,63 @@ fn is_short_decimal(value: &str) -> bool {
     }
 }
 
+fn quick_positive_integer(value: &str) -> Option<bool> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    if bytes.len() == 1 {
+        return Some(true);
+    }
+    if bytes[0] == b'0' || bytes.len() > 15 {
+        return None;
+    }
+    Some(true)
+}
+
 pub fn is_positive_integer(value: &str) -> bool {
+    if let Some(result) = quick_positive_integer(value) {
+        return result;
+    }
     is_canonical(value).is_some_and(|n| n.fract() == 0.0 && n >= 0.0)
 }
 
 pub fn is_strict_positive_integer(value: &str) -> bool {
+    if let Some(result) = quick_positive_integer(value) {
+        return result && value != "0";
+    }
     is_canonical(value).is_some_and(|n| n.fract() == 0.0 && n > 0.0)
 }
 
+fn quick_quarter(value: &str) -> Option<bool> {
+    let bytes = value.as_bytes();
+    let mut int = 0;
+    while int < bytes.len() && bytes[int].is_ascii_digit() {
+        int += 1;
+    }
+    if int == 0 || (int > 1 && bytes[0] == b'0') || int > 15 {
+        return None;
+    }
+    if int == bytes.len() {
+        return Some(true);
+    }
+    if bytes[int] != b'.' {
+        return None;
+    }
+    let frac = &bytes[int + 1..];
+    if frac.is_empty() || !frac.iter().all(u8::is_ascii_digit) || *frac.last()? == b'0' || int + frac.len() > 15 {
+        return None;
+    }
+    Some(match frac {
+        [b'5'] => true,
+        [a, b] => (*a == b'2' && *b == b'5') || (*a == b'7' && *b == b'5'),
+        _ => false,
+    })
+}
+
 pub fn is_multiple_of_quarter(value: &str) -> bool {
+    if let Some(result) = quick_quarter(value) {
+        return result;
+    }
     is_canonical(value).is_some_and(|n| n >= 0.0 && n % 0.25 == 0.0)
 }

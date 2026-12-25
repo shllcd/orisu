@@ -315,24 +315,30 @@ fn extract_file(
     let content = orisu_candidate::group::expand(&content).unwrap_or(content);
     let mut spans = Vec::new();
     let mut extracted = Vec::new();
-    for line in content.split(|x| *x == b'\n').filter(|line| !line.is_empty()) {
-        if seen.contains(line) {
-            continue;
-        }
-        seen.insert(line.into());
-        extracted.clear();
-        Extractor::new(line).extract_into(&mut extracted, &mut spans);
-        for found in &extracted {
-            let bytes = match found {
-                Extracted::Candidate(bytes) | Extracted::CssVariable(bytes) => *bytes,
-            };
-            let Ok(candidate) = std::str::from_utf8(bytes) else {
-                continue;
-            };
-            if !out.contains(candidate) {
-                out.insert(candidate.to_owned());
+    let mut start = 0;
+    while start <= content.len() {
+        let end = orisu_simd::find_byte(b'\n', &content, start).unwrap_or(content.len());
+        let line = &content[start..end];
+        if !line.is_empty() && !seen.contains(line) {
+            seen.insert(line.into());
+            extracted.clear();
+            Extractor::new(line).extract_into(&mut extracted, &mut spans);
+            for found in &extracted {
+                let bytes = match found {
+                    Extracted::Candidate(bytes) | Extracted::CssVariable(bytes) => *bytes,
+                };
+                let Ok(candidate) = std::str::from_utf8(bytes) else {
+                    continue;
+                };
+                if !out.contains(candidate) {
+                    out.insert(candidate.to_owned());
+                }
             }
         }
+        if end == content.len() {
+            break;
+        }
+        start = end + 1;
     }
     if let Some(attributify) = attributify {
         attributify::extract(attributify, &content, out);

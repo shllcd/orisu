@@ -195,8 +195,9 @@ impl<'a> Compiler<'a> {
         let previous_size = self.valid_candidates.len();
         let candidates = candidates.into_iter();
         self.valid_candidates.reserve(candidates.size_hint().0);
+        let any_invalid = !ds.invalid_candidates.is_empty();
         for candidate in candidates {
-            if ds.invalid_candidates.contains(candidate) {
+            if any_invalid && ds.invalid_candidates.contains(candidate) {
                 continue;
             }
             if candidate.starts_with("--") {
@@ -213,11 +214,11 @@ impl<'a> Compiler<'a> {
         }
 
         let mut invalid = std::vec::Vec::new();
+        let fresh_count = self.valid_candidates.len() - self.compiled_candidates;
         let fresh = self.valid_candidates.get_range(self.compiled_candidates..).into_iter().flatten().copied();
         let alloc = self.alloc;
         let mut session = Session::new(ds, alloc, &mut self.caches);
-        session.reserve(self.valid_candidates.len() - self.compiled_candidates);
-        let entries = compile_entries_memoized(fresh, &mut session, true, false, |c| invalid.push(alloc.str(c)));
+        let entries = compile_entries_memoized(fresh, Some(fresh_count), &mut session, true, false, |c| invalid.push(alloc.str(c)));
         self.compiled_candidates = self.valid_candidates.len();
         self.design_system.invalid_candidates.extend(invalid);
         if !did_add_external_variable && entries.is_empty() {
